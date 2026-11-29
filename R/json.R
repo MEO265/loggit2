@@ -57,6 +57,20 @@ default_ndjson_unsanitizer <- function(string) {
 }
 
 
+format_ndjson_row <- function(keys, values) {
+  na_entries <- is.na(values)
+  values[!na_entries] <- paste0("\"", values[!na_entries], "\"")
+  values[na_entries] <- "null"
+  paste0("{", paste(keys, values, sep = ": ", collapse = ", "), "}")
+}
+
+
+write_ndjson_lines <- function(lines, logfile, echo, overwrite = FALSE) {
+  if (echo) cat(lines, sep = "\n")
+  write(lines, file = logfile, append = !overwrite)
+}
+
+
 #' Write ndJSON-formatted log file
 #'
 #' @param log_df A `data.frame`. Entries are converted to `ndjson`, with the columns as the fields.
@@ -80,22 +94,13 @@ write_ndjson <- function(log_df, logfile = get_logfile(), echo = get_echo(), ove
     check.names = FALSE, fix.empty.names = FALSE, stringsAsFactors = FALSE
   )
 
-  row_names <- paste0("\"", colnames(log_df), "\"")
+  keys <- paste0("\"", colnames(log_df), "\"")
 
   for (row in seq_len(nrow(log_df))) {
-
-    row_data <- as.character(log_df[row,])
-
-    na_entries <- is.na(row_data)
-    row_data[!na_entries] <- paste0("\"", row_data[!na_entries], "\"")
-    row_data[na_entries] <- "null"
-    row_data <- paste(row_names, row_data, sep = ": ", collapse = ", ")
-    logdata[row] <- paste0("{", row_data, "}")
+    logdata[row] <- format_ndjson_row(keys, as.character(log_df[row,]))
   }
 
-  # Cat out if echo is on, and write to log file
-  if (echo) cat(logdata, sep = "\n")
-  write(logdata, file = logfile, append = !overwrite)
+  write_ndjson_lines(logdata, logfile = logfile, echo = echo, overwrite = overwrite)
 }
 
 #' Read ndJSON-formatted log file

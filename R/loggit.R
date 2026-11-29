@@ -1,6 +1,9 @@
 #' @useDynLib loggit2, .registration=TRUE
 NULL
 
+loggit_fields <- c("timestamp", "log_lvl", "log_msg", "log_call")
+loggit_ndjson_keys <- paste0("\"", loggit_fields, "\"")
+
 #' Log messages and R objects
 #'
 #' Log messages and R objects to a [ndjson](https://github.com/ndjson) log file.
@@ -84,12 +87,19 @@ loggit <- function(log_lvl, log_msg, ..., echo = get_echo(), custom_log_lvl = FA
 loggit_internal <- function(log_lvl, log_msg, log_call = NULL, echo = get_echo(), logfile = get_logfile(),
                             call_options = get_call_options()) {
   timestamp <- format(Sys.time(), format = .config[["ts_format"]])
-  log_df <- list(timestamp = timestamp, log_lvl = as.character(log_lvl), log_msg = as.character(log_msg))
+  fields <- list(timestamp, as.character(log_lvl), as.character(log_msg))
   if (call_options[["log_call"]]) {
-    log_df[["log_call"]] <- call_2_string(log_call, full_stack = call_options[["full_stack"]])
+    fields <- c(fields, list(call_2_string(log_call, full_stack = call_options[["full_stack"]])))
   }
-  log_df <- as.data.frame.list(log_df, stringsAsFactors = FALSE, check.names = FALSE, fix.empty.names = FALSE)
 
+  if (all(lengths(fields) == 1L)) {
+    values <- default_ndjson_sanitizer(unlist(fields, use.names = FALSE))
+    line <- format_ndjson_row(loggit_ndjson_keys[seq_along(fields)], values)
+    return(write_ndjson_lines(line, logfile = logfile, echo = echo))
+  }
+
+  names(fields) <- loggit_fields[seq_along(fields)]
+  log_df <- as.data.frame.list(fields, stringsAsFactors = FALSE, check.names = FALSE, fix.empty.names = FALSE)
   write_ndjson(log_df, echo = echo, logfile = logfile)
 }
 
