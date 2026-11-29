@@ -15,6 +15,35 @@ test_that("loggit writes handler messages to file", {
 cleanup()
 
 
+test_that("single log entries keep the same NDJSON on disk and in echo", {
+  old_format <- set_timestamp_format("fixed", confirm = FALSE)
+  on.exit(set_timestamp_format(old_format, confirm = FALSE), add = TRUE)
+  old_options <- set_call_options(log_call = TRUE, confirm = FALSE)
+  on.exit(set_call_options(.arg_list = old_options, confirm = FALSE), add = TRUE)
+  logfile <- tempfile()
+
+  msg <- "line \"one\"\\\r\n"
+  escaped <- r"({"timestamp": "fixed", "log_lvl": "INFO", "log_msg": "line \"one\"\\\r\n", "log_call": null})"
+  missing <- r"({"timestamp": "fixed", "log_lvl": "INFO", "log_msg": null, "log_call": null})"
+
+  expect_output(loggit("INFO", msg, echo = TRUE, logfile = logfile), escaped, fixed = TRUE)
+  loggit("INFO", NA_character_, echo = FALSE, logfile = logfile)
+  expect_identical(readLines(logfile), c(escaped, missing))
+})
+
+
+test_that("loggit still writes multiple rows for a vector of timestamp formats", {
+  old_format <- set_timestamp_format(c("first", "second"), confirm = FALSE)
+  on.exit(set_timestamp_format(old_format, confirm = FALSE), add = TRUE)
+  logfile <- tempfile()
+
+  loggit("INFO", "message", echo = FALSE, logfile = logfile)
+  logs <- read_logs(logfile)
+  expect_identical(logs[["timestamp"]], c("first", "second"))
+  expect_identical(logs[["log_msg"]], rep("message", 2L))
+})
+
+
 test_that("loggit custom levels behave as expected", {
   expect_error(
     loggit(log_lvl = "foo", log_msg = "bar", echo = FALSE),

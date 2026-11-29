@@ -1,6 +1,7 @@
 # loggit2 (development version)
 
 * Made minor adjustments to improve code style.
+* Standard log entries are serialized directly to NDJSON, reducing the time spent formatting each entry.
 
 # loggit2 2.4.0
 
