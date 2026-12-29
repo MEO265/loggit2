@@ -27,6 +27,11 @@ with_log_lock <- function(logfile, code, lockfile = NULL) {
   lock <- .Call(c_new_log_lock, lockfile)
   # Fallback cleanup must not replace the original error or interrupt.
   on.exit(tryCatch(.Call(c_unlock_log, lock), error = function(e) NULL), add = TRUE)
+  # A trace on write(), cat() or readLines() can itself log. Run only the
+  # locked I/O without tracing and restore the caller's state after unlocking.
+  tracing <- tracingState()
+  on.exit(tracingState(tracing), add = TRUE, after = TRUE)
+  tracingState(FALSE)
   .Call(c_lock_log, lock)
   result <- force(code)
   .Call(c_unlock_log, lock)

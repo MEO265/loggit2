@@ -483,6 +483,26 @@ test_that("a warning inside locked rotation does not abort it or disable later l
   expect_identical(read_logs(output)$log_msg, c("before\n", "after\n"))
 })
 
+test_that("locked I/O cannot reenter logging through a trace", {
+  path <- tempfile()
+  original <- tracingState()
+  on.exit(tracingState(original), add = TRUE)
+  tracingState(TRUE)
+  write_entry <- function() loggit("INFO", "nested", logfile = path, echo = FALSE)
+  target <- function() 42L
+  trace(target, tracer = write_entry, where = environment(), print = FALSE)
+  on.exit(untrace(target, where = environment()), add = TRUE)
+  expect_identical(with_log_lock(path, target()), 42L)
+  expect_false(file.exists(path))
+  expect_error(with_log_lock(path, base::stop("failed")), "failed")
+  expect_true(tracingState())
+  target()
+  expect_identical(read_logs(path)$log_msg, "nested")
+  tracingState(FALSE)
+  expect_silent(with_log_lock(path, NULL))
+  expect_false(tracingState())
+})
+
 test_that("with_loggit uses the shared lock for concurrent persistent writers", {
   path <- normalize_logfile(tempfile())
   with_log_workers(2L, function(cl, pids) {

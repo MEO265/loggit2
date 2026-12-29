@@ -24,6 +24,9 @@ NULL
 #' replace or rotate that sidecar while any process may use the log. Its presence
 #' does not mean the log is locked. Entries are prepared before locking; the
 #' existing R write operation opens, writes and closes file paths inside the lock.
+#' R tracing is suspended during locked file operations so a trace on an I/O
+#' function cannot recursively acquire the lock. The previous tracing state
+#' is restored on exit, including after errors and interrupts.
 #' Supplied file connections remain open and are flushed before unlocking.
 #' Symlinks with missing targets are rejected before locking; create the target
 #' through its own path before using such an alias.
