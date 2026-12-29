@@ -30,10 +30,10 @@ This is particularly useful for code that cannot be customized, e.g. from third-
 \details{
 If \code{loggit2} handlers are already used in the expression, this can lead to conditions being logged
 twice (in the same or different files).
-The first logged condition opens an append connection, reused until \code{exp}
-finishes. Each entry is written and flushed under the shared process lock.
-Opening and closing also use that lock; evaluating \code{exp} does not hold it.
-If no condition is logged, a missing log file is not created.
+By default the connection opens before \code{exp} runs. A newly created log
+is removed if it remains empty. With process locking enabled, the first
+logged condition opens the connection. Opening, writing and closing each
+take the lock separately. Evaluating \code{exp} does not hold it.
 }
 \examples{
 \dontrun{

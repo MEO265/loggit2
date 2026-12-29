@@ -1,4 +1,6 @@
 test_that("dangling aliases are rejected before concurrent first use creates sidecars", {
+  old <- set_safe_multi_process(TRUE, confirm = FALSE)
+  on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
   root <- tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE), add = TRUE)

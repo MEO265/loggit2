@@ -1,8 +1,9 @@
 # loggit2 (development version)
 
-* Multiple processes can now safely share a local log file on Windows, Linux and
-  macOS. Concurrent logging and rotation no longer mix entries or accidentally
-  overwrite new entries.
+* Call `set_safe_multi_process(TRUE)` in each R process to coordinate reads,
+  writes and rotation of a shared local log on Windows, Linux and macOS.
+  Locking is off by default, so ordinary logging creates no `.lock` file.
+* Made minor adjustments to improve code style.
 
 # loggit2 2.4.0
 

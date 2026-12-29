@@ -16,20 +16,20 @@ test_that("test logfile configuration", {
 
 cleanup()
 
-test_that("multi-process safety defaults to enabled and validates changes", {
+test_that("multi-process safety is opt-in and validates changes", {
   old <- get_safe_multi_process()
   on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
-  expect_true(old)
-  expect_message(previous <- set_safe_multi_process(FALSE), "Multi-process safety set to FALSE")
-  expect_true(previous)
-  expect_false(get_safe_multi_process())
+  expect_false(old)
+  expect_message(previous <- set_safe_multi_process(TRUE), "Multi-process safety set to TRUE")
+  expect_false(previous)
+  expect_true(get_safe_multi_process())
   for (invalid in list(NA, NULL, logical(), c(TRUE, FALSE), 1L, "FALSE")) {
     expect_error(set_safe_multi_process(invalid, confirm = FALSE), "must be TRUE or FALSE")
-    expect_false(get_safe_multi_process())
+    expect_true(get_safe_multi_process())
   }
-  expect_identical(withVisible(set_safe_multi_process(TRUE, confirm = FALSE)),
-                   list(value = FALSE, visible = FALSE))
-  expect_true(get_safe_multi_process())
+  expect_identical(withVisible(set_safe_multi_process(confirm = FALSE)),
+                   list(value = TRUE, visible = FALSE))
+  expect_false(get_safe_multi_process())
 })
 
 test_that("test timestamp configuration", {
@@ -168,6 +168,19 @@ test_that("test call option configuration", {
   expect_identical(old, list(log_call = FALSE, full_stack = TRUE))
 })
 cleanup()
+
+test_that("set_call_options rejects NA argument names", {
+  old <- get_call_options()
+  on.exit(set_call_options(.arg_list = old, confirm = FALSE))
+
+  partially_named <- list(TRUE, FALSE)
+  names(partially_named) <- "log_call"
+
+  expect_error(
+    set_call_options(.arg_list = partially_named, confirm = FALSE),
+    "^All arguments must be named\\.$"
+  )
+})
 
 test_that("test call option configuration (effect on call handlers)", {
   old <- set_call_options(log_call = TRUE, full_stack = FALSE, confirm = FALSE)

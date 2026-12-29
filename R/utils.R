@@ -34,9 +34,9 @@ read_logs <- function(logfile = get_logfile(), unsanitize = TRUE, last_first = F
 #' @param logfile Log file to truncate.
 #'
 #' @details Rotation keeps the last `rotate_lines` entries, with zero clearing
-#' the file. There are no automatic thresholds or archives. The current file is
-#' read and rewritten under one process lock, using the existing line-based
-#' rotation. The persistent `<logfile>.lock` sidecar is never rotated.
+#' the file. There are no automatic thresholds or archives. With locking
+#' enabled, one lock covers reading and rewriting the current file.
+#' The persistent `<logfile>.lock` sidecar is never rotated.
 #' An error or interrupt while rewriting can leave an incomplete file.
 #' See [loggit()] for the scope and limits of process safety.
 #'
@@ -57,7 +57,7 @@ rotate_logs <- function(rotate_lines = 100000L, logfile = get_logfile()) {
   invisible(NULL)
 }
 
-# Called only inside the same lock that protects appends and reads.
+# The caller holds the shared lock when multi-process safety is enabled.
 rotate_logs_unlocked <- function(rotate_lines, logfile) {
   base::stopifnot("Log file does not exist" = file.exists(logfile))
   if (rotate_lines == 0L) {
@@ -251,7 +251,7 @@ get_package_name <- function(x) {
   }
 
   name <- environmentName(environment(x))
-  if (nchar(name) == 0L || name %in% c("R_EmptyEnv", "R_GlobalEnv")) {
+  if (!nzchar(name, keepNA = TRUE) || name %in% c("R_EmptyEnv", "R_GlobalEnv")) {
     return("")
   } else {
     return(paste0(" [in ", name, "]"))

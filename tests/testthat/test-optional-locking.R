@@ -1,3 +1,19 @@
+test_that("default logging keeps the original connection behavior without a sidecar", {
+  expect_false(get_safe_multi_process())
+  path <- tempfile()
+  old_file <- get_logfile()
+  on.exit(set_logfile(old_file, confirm = FALSE, create = FALSE), add = TRUE)
+  expect_true(with_loggit(file.exists(path), logfile = path))
+  expect_false(file.exists(path))
+  set_logfile(path, confirm = FALSE)
+  loggit("INFO", "first", echo = FALSE)
+  suppressMessages(with_loggit(base::message("second"), echo = FALSE))
+  expect_identical(read_logs()$log_msg, c("first", "second\n"))
+  rotate_logs(1L)
+  expect_identical(read_logs()$log_msg, "second\n")
+  expect_false(file.exists(paste0(path, ".lock")))
+})
+
 test_that("disabling locking bypasses every log operation and can be reversed", {
   old <- set_safe_multi_process(FALSE, confirm = FALSE)
   old_logfile <- get_logfile()

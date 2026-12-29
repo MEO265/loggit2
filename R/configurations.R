@@ -14,10 +14,9 @@
 #'
 #' @details No logs outside of a temporary directory will be written until this is set explicitly, as per CRAN policy.
 #' Therefore, the default behavior is to create a file named `loggit.log` in your system's temporary directory.
-#' The parent directory must exist. It is normalized even when the log does not
-#' yet exist, so relative paths and directory aliases share the same lock.
-#' With `create = TRUE`, initialization uses the append lock and never truncates
-#' a file created by another process. See [loggit()] for locking guarantees.
+#' With locking enabled and `create = TRUE`, initialization uses the same lock
+#' as appends. The parent directory must exist and is normalized even when the
+#' log does not yet exist. See [loggit()] for locking guarantees.
 #'
 #' @return Invisible the previous log file path.
 #'
@@ -54,15 +53,14 @@ get_logfile <- function() {
 
 #' Control Multi-Process Safety
 #'
-#' Enable or disable file locking for this R process. Locking is enabled by default.
+#' Enable or disable file locking for this R process. Locking is off by default.
 #'
 #' @param safe_multi_process Use file locks for log reads, writes and rotation?
 #'   A single non-missing logical value.
 #' @param confirm Print confirmation of the setting?
 #'
-#' @details All processes sharing a log must keep this enabled for the
-#' multi-process guarantee. Disable it only when concurrent access is excluded.
-#' Existing lock sidecars are retained when locking is disabled.
+#' @details Call `set_safe_multi_process(TRUE)` in every process before sharing
+#' a local log. Disabling locking leaves existing `.lock` files in place.
 #'
 #' @return The setter invisibly returns the previous setting. The getter
 #' returns the current logical setting.
@@ -70,7 +68,7 @@ get_logfile <- function() {
 #' @examples get_safe_multi_process()
 #' @rdname safe_multi_process
 #' @export
-set_safe_multi_process <- function(safe_multi_process = TRUE, confirm = TRUE) {
+set_safe_multi_process <- function(safe_multi_process = FALSE, confirm = TRUE) {
   base::stopifnot("safe_multi_process must be TRUE or FALSE" =
                     is.logical(safe_multi_process) && length(safe_multi_process) == 1L &&
                     !is.na(safe_multi_process))
@@ -230,17 +228,19 @@ set_call_options <- function(..., .arg_list, confirm = TRUE) {
   # If no .arg_list is provided, use the ... arguments to call with .arg_list
   if (missing(.arg_list)) return(set_call_options(.arg_list = list(...), confirm = confirm))
 
+  base::stopifnot(".arg_list must be a list" = is.list(.arg_list))
+
+  # Avoid using ...names() to remain compatible with versions earlier than 4.1.0
+  arg_names <- names(.arg_list)
   base::stopifnot(
-    ".arg_list must be a list" = is.list(.arg_list),
-    # Avoid using ...names() to remain compatible with versions earlier than 4.1.0
     "All arguments must be named." =
-      length(.arg_list) == 0L || !is.null(names(.arg_list)) && all(names(.arg_list) != "")
+      length(.arg_list) == 0L || !is.null(arg_names) && !anyNA(arg_names) && all(nzchar(arg_names))
   )
 
   # Warn if unexpected arguments are provided
-  if (!all(names(.arg_list) %in% c("log_call", "full_stack"))) {
+  if (!all(arg_names %in% c("log_call", "full_stack"))) {
     base::warning(
-      "Unexpected arguments provided: ", toString(setdiff(names(.arg_list), c("log_call", "full_stack")))
+      "Unexpected arguments provided: ", toString(setdiff(arg_names, c("log_call", "full_stack")))
     )
   }
 
@@ -248,7 +248,7 @@ set_call_options <- function(..., .arg_list, confirm = TRUE) {
 
   default <- list(log_call = FALSE, full_stack = FALSE)
 
-  to_default <- setdiff(c("log_call", "full_stack"), names(.arg_list))
+  to_default <- setdiff(c("log_call", "full_stack"), arg_names)
   .arg_list[to_default] <- default[to_default]
 
   .config[["log_call"]] <- .arg_list[["log_call"]]

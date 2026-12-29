@@ -31,7 +31,7 @@ with_log_workers <- function(n, code) {
   lib <- dirname(find.package("loggit2"))
   parallel::clusterCall(cl, function(lib) {
     .libPaths(c(lib, .libPaths()))
-    loadNamespace("loggit2")
+    loggit2::set_safe_multi_process(TRUE, confirm = FALSE)
     NULL
   }, lib)
   result <- code(cl, pids)
@@ -54,11 +54,12 @@ make_log_cluster <- function(n, worker_root) {
 }
 
 send_log_job <- function(node, fun, ...) {
-  parallel:::sendCall(node, fun, list(...))
+  # The public cluster API waits for completion, but these tests need a waiter.
+  parallel:::sendCall(node, fun, list(...)) # nolint: undesirable_operator_linter.
 }
 
 receive_log_job <- function(node) {
-  result <- parallel:::recvResult(node)
+  result <- parallel:::recvResult(node) # nolint: undesirable_operator_linter.
   if (inherits(result, "try-error")) base::stop(as.character(result))
   result
 }

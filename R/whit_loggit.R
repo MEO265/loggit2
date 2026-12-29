@@ -10,10 +10,10 @@
 #'
 #' @details If `loggit2` handlers are already used in the expression, this can lead to conditions being logged
 #' twice (in the same or different files).
-#' The first logged condition opens an append connection, reused until `exp`
-#' finishes. Each entry is written and flushed under the shared process lock.
-#' Opening and closing also use that lock; evaluating `exp` does not hold it.
-#' If no condition is logged, a missing log file is not created.
+#' By default the connection opens before `exp` runs. A newly created log
+#' is removed if it remains empty. With process locking enabled, the first
+#' logged condition opens the connection. Opening, writing and closing each
+#' take the lock separately. Evaluating `exp` does not hold it.
 #'
 #' @return The result of the expression.
 #'
@@ -40,18 +40,30 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
   log_warn <- log_level >= 2L
   log_info <- log_level >= 3L
 
-  logfile <- normalize_logfile(logfile)
-  lockfile <- paste0(logfile, ".lock")
-  log_con <- NULL
+  lockfile <- NULL
+  remove_empty <- FALSE
+  connection <- new.env(parent = emptyenv())
+  if (get_safe_multi_process()) {
+    logfile <- normalize_logfile(logfile)
+    lockfile <- paste0(logfile, ".lock")
+  } else {
+    # Keep the original eager open and error timing for single-process use.
+    remove_empty <- !file.exists(logfile)
+    connection$con <- file(logfile, open = "a")
+    if (remove_empty) logfile <- normalizePath(logfile, winslash = "/", mustWork = FALSE)
+  }
   on.exit({
-    if (!is.null(log_con)) {
-      tryCatch(with_log_lock(logfile, close(log_con), lockfile = lockfile), error = function(e) NULL)
+    if (!is.null(connection$con)) {
+      tryCatch(with_log_lock(logfile, close(connection$con), lockfile = lockfile), error = function(e) NULL)
     }
+    if (remove_empty && isTRUE(file.size(logfile) == 0L)) file.remove(logfile)
   }, add = TRUE)
-  # Open lazily so an empty scope need not create or delete a shared file.
+  # Never delete an empty shared file that another process might already use.
   get_log_con <- function() {
-    if (is.null(log_con)) with_log_lock(logfile, log_con <<- file(logfile, open = "a"), lockfile = lockfile)
-    log_con
+    if (is.null(connection$con)) {
+      with_log_lock(logfile, connection$con <- file(logfile, open = "a"), lockfile = lockfile)
+    }
+    connection$con
   }
 
   result <- withVisible(withCallingHandlers(
@@ -81,9 +93,9 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
       }
     }
   ))
-  if (!is.null(log_con)) {
-    with_log_lock(logfile, close(log_con), lockfile = lockfile)
-    log_con <- NULL
+  if (!is.null(connection$con)) {
+    with_log_lock(logfile, close(connection$con), lockfile = lockfile)
+    connection$con <- NULL
   }
   if (result$visible) result$value else invisible(result$value)
 }

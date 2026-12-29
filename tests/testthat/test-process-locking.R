@@ -1,3 +1,5 @@
+previous_locking <- set_safe_multi_process(TRUE, confirm = FALSE)
+
 test_that("concurrent first use and long appends preserve every ID exactly once", {
   path <- paste0(tempfile(), "-\u65e5\u672c.log")
   n <- 30L
@@ -90,9 +92,9 @@ test_that("repeated destructive rotation accounts for every appended ID", {
         if (worker == 2L) {
           # Record intentional retention losses inside the same lock as the
           # unlocked rotation primitive. These are test records, not archives.
-          dropped <- loggit2:::with_log_lock(path, {
+          dropped <- asNamespace("loggit2")$with_log_lock(path, {
             before <- readLines(path, encoding = "UTF-8")
-            loggit2:::rotate_logs_unlocked(2L, path)
+            asNamespace("loggit2")$rotate_logs_unlocked(2L, path)
             head(before, max(0L, length(before) - 2L))
           })
           removed <- c(removed, dropped)
@@ -121,7 +123,7 @@ test_that("a waiter blocks and appends only after the holder closes its scope", 
   release <- tempfile()
   with_log_workers(2L, function(cl, pids) {
     send_log_job(cl[[1L]], function(path, ready, release) {
-      loggit2:::with_log_lock(path, {
+      asNamespace("loggit2")$with_log_lock(path, {
         file.create(ready)
         deadline <- Sys.time() + 10L
         while (!file.exists(release)) {
@@ -175,7 +177,7 @@ test_that("readers wait for the shared lock even during first initialization", {
   release <- tempfile()
   with_log_workers(2L, function(cl, pids) {
     send_log_job(cl[[1L]], function(path, ready, release) {
-      loggit2:::with_log_lock(path, {
+      asNamespace("loggit2")$with_log_lock(path, {
         file.create(ready)
         deadline <- Sys.time() + 10L
         while (!file.exists(release)) {
@@ -214,7 +216,7 @@ test_that("concurrent reads see complete records during appends and rotation", {
         } else {
           snapshot <- loggit2::read_logs(path)
           base::stopifnot(nrow(snapshot) >= 1L, nrow(snapshot) <= 6L,
-                          all(snapshot$log_msg == payload), !anyNA(snapshot$id),
+                          snapshot$log_msg == payload, !anyNA(snapshot$id),
                           anyDuplicated(snapshot$id) == 0L)
         }
       }
@@ -253,7 +255,7 @@ test_that("terminating a holder releases its OS lock", {
   ready <- tempfile()
   with_log_workers(2L, function(cl, pids) {
     send_log_job(cl[[1L]], function(path, ready) {
-      loggit2:::with_log_lock(path, {
+      asNamespace("loggit2")$with_log_lock(path, {
         file.create(ready)
         Sys.sleep(15L)
       })
@@ -279,7 +281,7 @@ test_that("a real POSIX interrupt during acquisition cleans the waiting descript
   on.exit(file.create(release), add = TRUE)
   with_log_workers(2L, function(cl, pids) {
     send_log_job(cl[[1L]], function(path, ready, release) {
-      loggit2:::with_log_lock(path, {
+      asNamespace("loggit2")$with_log_lock(path, {
         file.create(ready)
         deadline <- Sys.time() + 10L
         while (!file.exists(release)) {
@@ -439,8 +441,9 @@ test_that("persistent connections serialize long appends and rotation", {
   with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
     parallel::clusterApply(cl, 1:2, function(worker, path, start) {
-      con <- loggit2:::with_log_lock(path, file(path, open = "a"))
-      on.exit(loggit2:::with_log_lock(path, close(con)), add = TRUE)
+      lock <- asNamespace("loggit2")$with_log_lock
+      con <- lock(path, file(path, open = "a"))
+      on.exit(lock(path, close(con)), add = TRUE)
       payload <- paste0(strrep("long entry ", 6000L), "\nquoted \"text\"")
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       for (i in 1:20) {
@@ -525,3 +528,5 @@ test_that("existing symlink aliases share a canonical target", {
   loggit("INFO", "second", logfile = link, echo = FALSE)
   expect_identical(read_logs(path)$log_msg, c("first", "second"))
 })
+
+set_safe_multi_process(previous_locking, confirm = FALSE)

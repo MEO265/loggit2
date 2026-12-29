@@ -17,10 +17,10 @@ NULL
 #'
 #' @return Invisible `NULL`.
 #'
-#' @details Cooperating processes on local filesystems serialize reads, appends and
-#' `rotate_logs()` using a persistent `<logfile>.lock` sidecar while
-#' [get_safe_multi_process()] is `TRUE` (the default). Disabling this with
-#' [set_safe_multi_process()] removes the multi-process guarantee. Do not remove,
+#' @details Locking is off by default. Call [set_safe_multi_process()] with
+#' `TRUE` in every process sharing a local log. While [get_safe_multi_process()]
+#' is `TRUE`, reads, appends and `rotate_logs()` use a persistent
+#' `<logfile>.lock` sidecar. Do not remove,
 #' replace or rotate that sidecar while any process may use the log. Its presence
 #' does not mean the log is locked. Entries are prepared before locking; the
 #' existing R write operation opens, writes and closes file paths inside the lock.
@@ -123,12 +123,13 @@ loggit_internal <- function(log_lvl, log_msg, log_call = NULL, echo = get_echo()
 loggit_dots <- function(log_lvl, log_msg, ..., echo, logfile = get_logfile()) {
   dots <- list(...)
   # Avoid using ...names() to remain compatible with versions earlier than 4.1.0
-  if (is.null(names(dots)) || any(nchar(names(dots)) == 0L) || anyNA(names(dots))) {
+  field_names <- names(dots)
+  if (is.null(field_names) || anyNA(field_names) || !all(nzchar(field_names))) {
     base::stop("All custom log fields should be named.")
   }
-  if (any(c("timestamp", "log_call") %in% names(dots))) {
+  if (any(c("timestamp", "log_call") %in% field_names)) {
     base::warning("The 'timestamp' and 'log_call' fields are reserved and will be ignored.")
-    dots <- dots[!names(dots) %in% c("timestamp", "log_call")]
+    dots <- dots[!field_names %in% c("timestamp", "log_call")]
   }
   if (any(lengths(dots) > 1L)) {
     base::warning("Each custom log field should be of length one, or else your logs will be multiplied!")

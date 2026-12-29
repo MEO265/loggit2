@@ -5,7 +5,7 @@
 \alias{get_safe_multi_process}
 \title{Control Multi-Process Safety}
 \usage{
-set_safe_multi_process(safe_multi_process = TRUE, confirm = TRUE)
+set_safe_multi_process(safe_multi_process = FALSE, confirm = TRUE)
 
 get_safe_multi_process()
 }
@@ -20,12 +20,11 @@ The setter invisibly returns the previous setting. The getter
 returns the current logical setting.
 }
 \description{
-Enable or disable file locking for this R process. Locking is enabled by default.
+Enable or disable file locking for this R process. Locking is off by default.
 }
 \details{
-All processes sharing a log must keep this enabled for the
-multi-process guarantee. Disable it only when concurrent access is excluded.
-Existing lock sidecars are retained when locking is disabled.
+Call \code{set_safe_multi_process(TRUE)} in every process before sharing
+a local log. Disabling locking leaves existing \code{.lock} files in place.
 }
 \examples{
 get_safe_multi_process()

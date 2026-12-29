@@ -98,10 +98,10 @@ for more details and features.
 
 ## Multiple processes
 
-Locking is enabled by default. `get_safe_multi_process()` returns the current
-setting; `set_safe_multi_process(FALSE)` disables locking in this R process.
-Only disable it when concurrent access is excluded. Every process sharing a log
-must keep locking enabled for the guarantee below. Existing sidecars are retained.
+Locking is off by default. To share a local log, run
+`loggit2::set_safe_multi_process(TRUE)` in **every** R process before it
+accesses the file. Use `loggit2::get_safe_multi_process()` to check the
+setting. Disabling locking leaves existing `.lock` files in place.
 
 Cooperating loggit2 processes on local Windows, Linux and macOS filesystems
 share an exclusive OS lock on byte zero of `<logfile>.lock`. The persistent
