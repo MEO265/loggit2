@@ -1,9 +1,9 @@
 # loggit2 (development version)
 
-* Enable file locking for a shared local log with `SAFE_MULTI_PROCESS_LOGGIT2=TRUE`
-  before loading loggit2 and starting workers, or call `set_safe_multi_process(TRUE)`
-  in each process. Locking defaults to off. Recognized parallel workers warn
-  when loading loggit2 with locking disabled.
+* File locking for shared local logs is off by default. Enable it in every
+  participating process with `SAFE_MULTI_PROCESS_LOGGIT2=TRUE` at startup
+  or `set_safe_multi_process(TRUE)` at runtime. See `?set_safe_multi_process`
+  for PSOCK and fork examples.
 * Made minor adjustments to improve code style.
 
 # loggit2 2.4.0

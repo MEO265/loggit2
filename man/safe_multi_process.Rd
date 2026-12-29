@@ -23,19 +23,59 @@ returns the current logical setting.
 Enable or disable file locking for this R process. Locking is off by default.
 }
 \details{
-Set \code{SAFE_MULTI_PROCESS_LOGGIT2=TRUE} before loading loggit2 and
-starting workers to enable locking in processes that inherit this setting.
-An unset, empty or invalid value defaults to \code{FALSE}. The setter changes
-only the current R session and leaves the environment variable unchanged.
-Every process sharing a local log must enable locking. Disabling locking
-leaves existing \code{.lock} files in place.
+\strong{Enable locking in every process that reads, writes or rotates
+the same local log}, including the main process if it uses the file.
+A process with locking disabled can access the file while another process
+holds the lock. Disabling locking leaves existing \code{.lock} files in place.
 
-When the namespace loads in a recognized \code{parallel} worker with locking
-disabled, loggit2 warns once. Detection covers the PSOCK worker loop and
-forked children where the fork flag is available. A fork that inherits an
-already loaded namespace does not run the load hook again. Worker output
-may be redirected by the cluster.
+\code{set_safe_multi_process(TRUE)} changes only the current R session and
+leaves the environment variable unchanged. Each process reads
+\code{SAFE_MULTI_PROCESS_LOGGIT2} once when it loads loggit2. An unset, empty
+or invalid value defaults to \code{FALSE}.
 }
+\section{PSOCK workers}{
+
+Each worker starts a fresh R session. Calling the setter in the main
+process alone leaves PSOCK workers at their own settings.
+
+For new local workers, put \code{SAFE_MULTI_PROCESS_LOGGIT2=TRUE} in your
+project's \code{.Renviron} before starting R, or run the following in a fresh
+R session before loading loggit2 and starting the cluster.
+
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = "TRUE")
+library(loggit2)
+cl <- parallel::makePSOCKcluster(2L)
+parallel::clusterEvalQ(cl, loggit2::get_safe_multi_process())
+parallel::stopCluster(cl)
+}\if{html}{\out{</div>}}
+}
+
+\section{Fork workers}{
+
+On Linux and macOS, forked workers inherit the current setting of an
+already loaded loggit2 package. Enable locking in the main process
+\strong{before} calling \code{parallel::mclapply()} or \code{parallel::makeForkCluster()}.
+
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{loggit2::set_safe_multi_process(TRUE)
+parallel::mclapply(1:2, function(i) loggit2::get_safe_multi_process(),
+                   mc.cores = 2L)
+}\if{html}{\out{</div>}}
+}
+
+\section{Existing PSOCK or fork clusters}{
+
+For a running cluster \code{cl}, use \code{parallel::clusterEvalQ()} to update every
+worker before accessing the shared log. The last line in the block returns
+the new setting, so each worker should report \code{TRUE}.
+
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{loggit2::set_safe_multi_process(TRUE)
+parallel::clusterEvalQ(cl, \{
+  loggit2::set_safe_multi_process(TRUE, confirm = FALSE)
+  loggit2::get_safe_multi_process()
+\})
+}\if{html}{\out{</div>}}
+}
+
 \examples{
 get_safe_multi_process()
 }

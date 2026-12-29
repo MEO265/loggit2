@@ -1,32 +1,7 @@
 # Read the startup default once. The setter only changes this R session.
 setup_safe_multi_process <- function() {
   setting <- trimws(Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2"))
-  enabled <- isTRUE(as.logical(setting))
-  set_safe_multi_process(enabled, confirm = FALSE)
-  if (!enabled && is_parallel_worker()) {
-    base::warning(
-      "loggit2 loaded in a parallel worker with file locking disabled. ",
-      "If processes share a local log, set SAFE_MULTI_PROCESS_LOGGIT2=TRUE ",
-      "before loading loggit2 and starting workers.",
-      call. = FALSE
-    )
-  }
-}
-
-# parallel has no public worker predicate. Check the fork flag where available
-# and the actual worker loop on the stack, without loading parallel ourselves.
-is_parallel_worker <- function() {
-  if (!"parallel" %in% loadedNamespaces()) return(FALSE)
-  ns <- asNamespace("parallel")
-  is_child <- ns[["isChild"]]
-  if (is.function(is_child) && isTRUE(is_child())) return(TRUE)
-
-  worker_loop <- ns[["workLoop"]]
-  if (!is.function(worker_loop)) return(FALSE)
-  for (i in seq_len(sys.nframe())) {
-    if (identical(sys.function(i), worker_loop)) return(TRUE)
-  }
-  FALSE
+  set_safe_multi_process(isTRUE(as.logical(setting)), confirm = FALSE)
 }
 
 #' Set up the logfile for the application
