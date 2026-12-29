@@ -1,5 +1,9 @@
 # loggit2 (development version)
 
+* Added `watch_loggit()` to log changes to variables at DEBUG level.
+  Messages describe changes to types, classes, attributes and nested values,
+  or use a custom template. Cleanup preserves the latest value.
+* The minimum R version is now 4.0.1 for `activeBindingFunction()`.
 * Made minor adjustments to improve code style.
 
 # loggit2 2.4.0
