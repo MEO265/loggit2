@@ -1,6 +1,6 @@
 # Socket timeouts bound failed receives. Let successful workers exit normally;
 # terminate this cluster on failure, including workers blocked on a lock.
-with_log_workers <- function(n, code) {
+with_log_workers <- function(n, code, initialize = TRUE) {
   worker_root <- tempfile("loggit-workers-")
   dir.create(worker_root)
   worker_root <- normalizePath(worker_root, winslash = "/", mustWork = TRUE)
@@ -28,32 +28,36 @@ with_log_workers <- function(n, code) {
   }, add = TRUE)
   cl <- make_log_cluster(n, worker_root)
   pids <- unlist(parallel::clusterCall(cl, Sys.getpid), use.names = FALSE)
-  call_log_workers(cl, function(path) {
-    if (file.exists(file.path(path, "Meta", "package.rds"))) {
-      .libPaths(c(dirname(path), .libPaths()))
-    } else {
-      # test_local() builds the DLL once in the source tree. Reuse that build.
-      pkgload::load_all(path, compile = FALSE, export_all = FALSE, helpers = FALSE,
-                        attach_testthat = FALSE, quiet = TRUE)
-    }
-    loggit2::set_safe_multi_process(TRUE, confirm = FALSE)
-    NULL
-  }, find.package("loggit2"))
+  if (initialize) {
+    enabled <- call_log_workers(cl, load_log_worker, find.package("loggit2"))
+    base::stopifnot(unlist(enabled))
+  }
   result <- code(cl, pids)
   completed <- TRUE
   result
 }
 
+load_log_worker <- function(path) {
+  if (file.exists(file.path(path, "Meta", "package.rds"))) {
+    .libPaths(c(dirname(path), .libPaths()))
+  } else {
+    # test_local() builds the DLL once in the source tree. Reuse that build.
+    pkgload::load_all(path, compile = FALSE, export_all = FALSE, helpers = FALSE,
+                      attach_testthat = FALSE, quiet = TRUE)
+  }
+  loggit2::get_safe_multi_process()
+}
+
 # Confine all child startup files and temporary directories to an owned root.
 # Restore the parent's environment immediately after cluster initialization.
 make_log_cluster <- function(n, worker_root) {
-  variables <- c("TMPDIR", "TMP", "TEMP")
+  variables <- c("TMPDIR", "TMP", "TEMP", "SAFE_MULTI_PROCESS_LOGGIT2")
   old <- Sys.getenv(variables, unset = NA_character_)
   on.exit({
     Sys.unsetenv(variables[is.na(old)])
     if (!all(is.na(old))) do.call(Sys.setenv, as.list(old[!is.na(old)]))
   }, add = TRUE)
-  Sys.setenv(TMPDIR = worker_root, TMP = worker_root, TEMP = worker_root)
+  Sys.setenv(TMPDIR = worker_root, TMP = worker_root, TEMP = worker_root, SAFE_MULTI_PROCESS_LOGGIT2 = "TRUE")
   parallel::makePSOCKcluster(n, timeout = 20L, setup_timeout = 20L,
                              outfile = file.path(worker_root, "output"))
 }

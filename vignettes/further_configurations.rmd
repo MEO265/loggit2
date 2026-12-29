@@ -66,6 +66,29 @@ loggit2::with_loggit(logfile = "logfile2.log", {
 loggit2::set_logfile(old_log)
 ```
 
+### Sharing a local log across R processes
+
+Locking is off by default. Set `SAFE_MULTI_PROCESS_LOGGIT2=TRUE` in
+`.Renviron` or configure the environment before loading loggit2 and
+starting workers.
+
+```{r, eval = FALSE}
+Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = "TRUE")
+library(loggit2)
+cl <- parallel::makePSOCKcluster(2L)
+parallel::clusterEvalQ(cl, loggit2::get_safe_multi_process())
+parallel::stopCluster(cl)
+```
+
+In a process where loggit2 is already loaded, use
+`loggit2::set_safe_multi_process(TRUE)`. This leaves the environment
+unchanged. Check that every process sharing the log has locking enabled.
+
+Loading loggit2 in a recognized worker from R's `parallel` package warns
+if locking is off. PSOCK clusters can redirect worker output. A fork that
+inherits an already loaded namespace also inherits its configuration
+and does not run the load hook again.
+
 ### Log level
 The log level can be set either via the environment variable `LEVEL_LOGGIT2` or the function `set_log_level()`. The `.loggit` argument can also be passed to the wrappers of the base R condition handler to enforce logging (`TRUE`) or suppress it (`FALSE`). The logging function `loggit()` can enforce logging through the `ignore_log_level` argument. `with_loggit()` allows setting a log level for the code block being executed.
 ```{r, error = TRUE}

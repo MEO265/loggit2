@@ -85,10 +85,17 @@ Check out the [vignettes](https://cran.r-project.org/web/packages/loggit2/vignet
 Multiple processes
 ------------------
 
-Locking is off by default. To share a local log, run
-`loggit2::set_safe_multi_process(TRUE)` in **every** R process before it
-accesses the file. Use `loggit2::get_safe_multi_process()` to check the
-setting. Disabling locking leaves existing `.lock` files in place.
+Locking is off by default. To share a local log, put
+`SAFE_MULTI_PROCESS_LOGGIT2=TRUE` in your project's `.Renviron` before
+starting R, or run `Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = "TRUE")`
+before loading loggit2 and starting local workers.
+
+Each process reads the variable when it loads loggit2. For an existing
+session, use `loggit2::set_safe_multi_process(TRUE)` and check the result
+with `loggit2::get_safe_multi_process()`. The setter only affects that
+session. A recognized R parallel worker warns at load time if locking is
+off. Worker output may be redirected. Disabling locking leaves existing
+`.lock` files in place.
 
 Cooperating loggit2 processes on local Windows, Linux and macOS filesystems
 share an exclusive OS lock on byte zero of `<logfile>.lock`. The persistent

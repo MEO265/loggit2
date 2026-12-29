@@ -17,9 +17,9 @@ test_that("test logfile configuration", {
 cleanup()
 
 test_that("multi-process safety is opt-in and validates changes", {
-  old <- get_safe_multi_process()
+  old <- set_safe_multi_process(FALSE, confirm = FALSE)
   on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
-  expect_false(old)
+  setting <- Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2", unset = NA_character_)
   expect_message(previous <- set_safe_multi_process(TRUE), "Multi-process safety set to TRUE")
   expect_false(previous)
   expect_true(get_safe_multi_process())
@@ -30,6 +30,7 @@ test_that("multi-process safety is opt-in and validates changes", {
   expect_identical(withVisible(set_safe_multi_process(confirm = FALSE)),
                    list(value = TRUE, visible = FALSE))
   expect_false(get_safe_multi_process())
+  expect_identical(Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2", unset = NA_character_), setting)
 })
 
 test_that("test timestamp configuration", {

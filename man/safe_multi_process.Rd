@@ -23,8 +23,18 @@ returns the current logical setting.
 Enable or disable file locking for this R process. Locking is off by default.
 }
 \details{
-Call \code{set_safe_multi_process(TRUE)} in every process before sharing
-a local log. Disabling locking leaves existing \code{.lock} files in place.
+Set \code{SAFE_MULTI_PROCESS_LOGGIT2=TRUE} before loading loggit2 and
+starting workers to enable locking in processes that inherit this setting.
+An unset, empty or invalid value defaults to \code{FALSE}. The setter changes
+only the current R session and leaves the environment variable unchanged.
+Every process sharing a local log must enable locking. Disabling locking
+leaves existing \code{.lock} files in place.
+
+When the namespace loads in a recognized \code{parallel} worker with locking
+disabled, loggit2 warns once. Detection covers the PSOCK worker loop and
+forked children where the fork flag is available. A fork that inherits an
+already loaded namespace does not run the load hook again. Worker output
+may be redirected by the cluster.
 }
 \examples{
 get_safe_multi_process()

@@ -1,8 +1,9 @@
 # loggit2 (development version)
 
-* Call `set_safe_multi_process(TRUE)` in each R process to coordinate reads,
-  writes and rotation of a shared local log on Windows, Linux and macOS.
-  Locking is off by default, so ordinary logging creates no `.lock` file.
+* Enable file locking for a shared local log with `SAFE_MULTI_PROCESS_LOGGIT2=TRUE`
+  before loading loggit2 and starting workers, or call `set_safe_multi_process(TRUE)`
+  in each process. Locking defaults to off. Recognized parallel workers warn
+  when loading loggit2 with locking disabled.
 * Made minor adjustments to improve code style.
 
 # loggit2 2.4.0

@@ -17,8 +17,9 @@ NULL
 #'
 #' @return Invisible `NULL`.
 #'
-#' @details Locking is off by default. Call [set_safe_multi_process()] with
-#' `TRUE` in every process sharing a local log. While [get_safe_multi_process()]
+#' @details Locking is off by default. Set `SAFE_MULTI_PROCESS_LOGGIT2=TRUE`
+#' before loading loggit2 and starting workers, or call [set_safe_multi_process()]
+#' with `TRUE` in every process sharing a local log. While [get_safe_multi_process()]
 #' is `TRUE`, reads, appends and `rotate_logs()` use a persistent
 #' `<logfile>.lock` sidecar. Do not remove,
 #' replace or rotate that sidecar while any process may use the log. Its presence

@@ -1,4 +1,40 @@
+test_that("only the PSOCK worker loading loggit2 without locking warns, once", {
+  with_log_workers(2L, initialize = FALSE, code = function(cl, pids) {
+    expect_false(is_parallel_worker())
+    loader <- load_log_worker
+    environment(loader) <- globalenv()
+    results <- apply_log_workers(cl, c(TRUE, FALSE), function(keep_setting, path, load_package) {
+      if (!keep_setting) Sys.unsetenv("SAFE_MULTI_PROCESS_LOGGIT2")
+      state <- new.env()
+      state$warnings <- character()
+      enabled <- withCallingHandlers({
+        load_package(path)
+        loggit2::get_safe_multi_process()
+      }, warning = function(w) {
+        state$warnings <- c(state$warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      })
+      list(enabled = enabled, warnings = state$warnings)
+    }, find.package("loggit2"), loader)
+    expect_true(results[[1L]]$enabled)
+    expect_length(results[[1L]]$warnings, 0L)
+    expect_false(results[[2L]]$enabled)
+    expect_length(results[[2L]]$warnings, 1L)
+    expect_match(results[[2L]]$warnings, "parallel worker.*SAFE_MULTI_PROCESS_LOGGIT2=TRUE")
+  })
+})
+
+test_that("fork detection distinguishes a child from its parent", {
+  skip_on_os("windows")
+  expect_false(is_parallel_worker())
+  child <- parallel::mcparallel(is_parallel_worker(), silent = TRUE)
+  expect_true(parallel::mccollect(child)[[1L]])
+  expect_false(is_parallel_worker())
+})
+
 test_that("default logging keeps the original connection behavior without a sidecar", {
+  old <- set_safe_multi_process(confirm = FALSE)
+  on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
   expect_false(get_safe_multi_process())
   path <- tempfile()
   old_file <- get_logfile()

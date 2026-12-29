@@ -1,3 +1,30 @@
+test_that("locking reads its startup setting once and leaves the environment alone", {
+  old_env <- Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2", unset = NA_character_)
+  old <- get_safe_multi_process()
+  on.exit({
+    if (is.na(old_env)) Sys.unsetenv("SAFE_MULTI_PROCESS_LOGGIT2") else Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = old_env)
+    set_safe_multi_process(old, confirm = FALSE)
+  })
+
+  Sys.unsetenv("SAFE_MULTI_PROCESS_LOGGIT2")
+  expect_silent(setup_safe_multi_process())
+  expect_false(get_safe_multi_process())
+  for (setting in c("TRUE", "true", " TRUE ")) {
+    Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = setting)
+    expect_silent(setup_safe_multi_process())
+    expect_true(get_safe_multi_process())
+    set_safe_multi_process(FALSE, confirm = FALSE)
+    expect_identical(Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2"), setting)
+  }
+  for (setting in c("FALSE", "false", "", "invalid")) {
+    set_safe_multi_process(TRUE, confirm = FALSE)
+    Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = setting)
+    expect_true(get_safe_multi_process())
+    expect_silent(setup_safe_multi_process())
+    expect_false(get_safe_multi_process())
+  }
+})
+
 test_that("setup_logfile", {
   is_set <- "FILE_LOGGIT2" %in% names(Sys.getenv())
   old_env <- Sys.getenv("FILE_LOGGIT2")

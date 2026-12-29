@@ -59,8 +59,18 @@ get_logfile <- function() {
 #'   A single non-missing logical value.
 #' @param confirm Print confirmation of the setting?
 #'
-#' @details Call `set_safe_multi_process(TRUE)` in every process before sharing
-#' a local log. Disabling locking leaves existing `.lock` files in place.
+#' @details Set `SAFE_MULTI_PROCESS_LOGGIT2=TRUE` before loading loggit2 and
+#' starting workers to enable locking in processes that inherit this setting.
+#' An unset, empty or invalid value defaults to `FALSE`. The setter changes
+#' only the current R session and leaves the environment variable unchanged.
+#' Every process sharing a local log must enable locking. Disabling locking
+#' leaves existing `.lock` files in place.
+#'
+#' When the namespace loads in a recognized `parallel` worker with locking
+#' disabled, loggit2 warns once. Detection covers the PSOCK worker loop and
+#' forked children where the fork flag is available. A fork that inherits an
+#' already loaded namespace does not run the load hook again. Worker output
+#' may be redirected by the cluster.
 #'
 #' @return The setter invisibly returns the previous setting. The getter
 #' returns the current logical setting.

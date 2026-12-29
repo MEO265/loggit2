@@ -38,8 +38,9 @@ Invisible \code{NULL}.
 Log messages and R objects to a \href{https://github.com/ndjson}{ndjson} log file.
 }
 \details{
-Locking is off by default. Call \code{\link[=set_safe_multi_process]{set_safe_multi_process()}} with
-\code{TRUE} in every process sharing a local log. While \code{\link[=get_safe_multi_process]{get_safe_multi_process()}}
+Locking is off by default. Set \code{SAFE_MULTI_PROCESS_LOGGIT2=TRUE}
+before loading loggit2 and starting workers, or call \code{\link[=set_safe_multi_process]{set_safe_multi_process()}}
+with \code{TRUE} in every process sharing a local log. While \code{\link[=get_safe_multi_process]{get_safe_multi_process()}}
 is \code{TRUE}, reads, appends and \code{rotate_logs()} use a persistent
 \verb{<logfile>.lock} sidecar. Do not remove,
 replace or rotate that sidecar while any process may use the log. Its presence

@@ -1,6 +1,6 @@
 # Set all default options on package load
 .onLoad <- function(libname, pkgname) {
-  set_safe_multi_process(confirm = FALSE)
+  setup_safe_multi_process()
   setup_echo()
   setup_log_level()
   setup_logfile()
