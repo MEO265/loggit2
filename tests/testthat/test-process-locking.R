@@ -5,7 +5,7 @@ test_that("concurrent first use and long appends preserve every ID exactly once"
   n <- 30L
   with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.5
-    result <- parallel::clusterApply(cl, seq_along(cl), function(worker, path, n, start) {
+    result <- apply_log_workers(cl, seq_along(cl), function(worker, path, n, start) {
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       # Alternate equivalent paths, including before the first file exists.
       if (worker %% 2L) path <- file.path(dirname(path), ".", basename(path))
@@ -34,7 +34,7 @@ test_that("append and explicit rotation use one continuous lock", {
     # for completeness; destructive retention is checked separately below.
     for (round in 1:4) {
       start <- as.numeric(Sys.time()) + 0.1
-      parallel::clusterApply(cl, 1:2, function(worker, path, round, start) {
+      apply_log_workers(cl, 1:2, function(worker, path, round, start) {
         Sys.sleep(max(0L, start - as.numeric(Sys.time())))
         for (i in 1:20) {
           if (worker == 2L) {
@@ -57,7 +57,7 @@ test_that("small retention races keep complete ordered suffixes", {
   loggit("INFO", "seed", logfile = path, echo = FALSE)
   with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
-    parallel::clusterApply(cl, 1:2, function(worker, path, start) {
+    apply_log_workers(cl, 1:2, function(worker, path, start) {
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       for (i in 1:50) {
         if (worker == 2L) {
@@ -85,7 +85,7 @@ test_that("repeated destructive rotation accounts for every appended ID", {
   loggit("INFO", "seed", id = "seed", logfile = path, echo = FALSE)
   removed <- with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
-    results <- parallel::clusterApply(cl, 1:2, function(worker, path, start) {
+    results <- apply_log_workers(cl, 1:2, function(worker, path, start) {
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       removed <- character()
       for (i in 1:40) {
@@ -163,7 +163,7 @@ test_that("native unwind and R on.exit release errors and interrupts", {
                            class = c("interrupt", "condition"))
     interrupted <- tryCatch(with_log_lock(path, fail(condition)), interrupt = function(e) TRUE)
     expect_true(interrupted)
-    expect_true(parallel::clusterCall(cl, function(path) {
+    expect_true(call_log_workers(cl, function(path) {
       loggit2::loggit("INFO", "recovered", logfile = path, echo = FALSE)
       TRUE
     }, path)[[1L]])
@@ -207,7 +207,7 @@ test_that("concurrent reads see complete records during appends and rotation", {
   loggit("INFO", payload, id = 0L, logfile = path, echo = FALSE)
   result <- with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
-    parallel::clusterApply(cl, 1:2, function(worker, path, payload, start) {
+    apply_log_workers(cl, 1:2, function(worker, path, payload, start) {
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       for (i in 1:60) {
         if (worker == 1L) {
@@ -315,7 +315,7 @@ test_that("a real POSIX interrupt during acquisition cleans the waiting descript
     expect_true(receive_log_job(cl[[1L]]))
     expect_true(receive_log_job(cl[[2L]]))
     loggit("INFO", "resumed after interrupt", logfile = path, echo = FALSE)
-    expect_true(parallel::clusterCall(cl, function(path) {
+    expect_true(call_log_workers(cl, function(path) {
       loggit2::loggit("INFO", "after interrupt", logfile = path, echo = FALSE)
       TRUE
     }, path)[[1L]])
@@ -335,7 +335,7 @@ test_that("I/O failures include the path and never leave a lock held", {
   unlink(path, recursive = TRUE)
   expect_error(rotate_logs(0L, path), "Log file does not exist")
   with_log_workers(1L, function(cl, pids) {
-    expect_true(parallel::clusterCall(cl, function(path) {
+    expect_true(call_log_workers(cl, function(path) {
       loggit2::loggit("INFO", "after I/O errors", logfile = path, echo = FALSE)
       TRUE
     }, path)[[1L]])
@@ -381,7 +381,7 @@ test_that("with_loggit keeps one flushed connection across external rotation", {
       connections <- showConnections()
       connection_id <- rownames(connections)[connections[, "description"] == normalize_logfile(path)]
       expect_length(connection_id, 1L)
-      expect_identical(parallel::clusterCall(cl, function(path) {
+      expect_identical(call_log_workers(cl, function(path) {
         before <- loggit2::read_logs(path)$log_msg
         loggit2::rotate_logs(0L, path)
         loggit2::loggit("INFO", "external", logfile = path, echo = FALSE)
@@ -389,7 +389,7 @@ test_that("with_loggit keeps one flushed connection across external rotation", {
       }, path)[[1L]], "first\n")
       base::message("second")
       expect_true(connection_id %in% rownames(showConnections()))
-      expect_identical(parallel::clusterCall(cl, function(path) {
+      expect_identical(call_log_workers(cl, function(path) {
         loggit2::read_logs(path)$log_msg
       }, path)[[1L]], c("external", "second\n"))
     }, logfile = path, echo = FALSE))
@@ -406,7 +406,7 @@ test_that("file connections use the same lock and remain owned by the caller", {
   on.exit(with_log_lock(path, close(con)), add = TRUE)
   with_log_workers(1L, function(cl, pids) {
     loggit("INFO", "connection", logfile = con, echo = FALSE)
-    expect_identical(parallel::clusterCall(cl, function(path) {
+    expect_identical(call_log_workers(cl, function(path) {
       before <- loggit2::read_logs(path)$log_msg
       loggit2::rotate_logs(0L, path)
       before
@@ -428,7 +428,7 @@ test_that("with_loggit closes its connection on errors and interrupts", {
     expect_identical(result, condition)
     expect_false(path %in% showConnections()[, "description"])
     with_log_workers(1L, function(cl, pids) {
-      expect_true(parallel::clusterCall(cl, function(path) {
+      expect_true(call_log_workers(cl, function(path) {
         loggit2::loggit("INFO", "after failure", logfile = path, echo = FALSE)
         TRUE
       }, path)[[1L]])
@@ -440,7 +440,7 @@ test_that("persistent connections serialize long appends and rotation", {
   path <- normalize_logfile(tempfile())
   with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
-    parallel::clusterApply(cl, 1:2, function(worker, path, start) {
+    apply_log_workers(cl, 1:2, function(worker, path, start) {
       lock <- asNamespace("loggit2")$with_log_lock
       con <- lock(path, file(path, open = "a"))
       on.exit(lock(path, close(con)), add = TRUE)
@@ -464,7 +464,7 @@ test_that("condition-handler failures release an acquired lock", {
   expect_error(with_loggit(read_logs(path), logfile = path, echo = FALSE))
   expect_false(file.exists(path))
   with_log_workers(1L, function(cl, pids) {
-    expect_true(parallel::clusterCall(cl, function(path) {
+    expect_true(call_log_workers(cl, function(path) {
       loggit2::loggit("INFO", "after handler failure", logfile = path, echo = FALSE)
       TRUE
     }, path)[[1L]])
@@ -476,7 +476,7 @@ test_that("with_loggit uses the shared lock for concurrent persistent writers", 
   path <- normalize_logfile(tempfile())
   with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
-    parallel::clusterApply(cl, 1:2, function(worker, path, start) {
+    apply_log_workers(cl, 1:2, function(worker, path, start) {
       payload <- paste0(strrep("long entry ", 6000L), "\nquoted \"text\"")
       suppressMessages(loggit2::with_loggit({
         Sys.sleep(max(0L, start - as.numeric(Sys.time())))

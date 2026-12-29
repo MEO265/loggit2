@@ -17,7 +17,7 @@ test_that("dangling aliases are rejected before concurrent first use creates sid
   expect_error(rotate_logs(0L, alias), "Resolve log alias.*OS error")
   with_log_workers(2L, function(cl, pids) {
     start <- as.numeric(Sys.time()) + 0.2
-    errors <- parallel::clusterCall(cl, function(alias, start) {
+    errors <- call_log_workers(cl, function(alias, start) {
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       tryCatch({
         loggit2::set_logfile(alias, confirm = FALSE, create = TRUE)
@@ -34,7 +34,7 @@ test_that("dangling aliases are rejected before concurrent first use creates sid
     loggit("INFO", "seed", id = "seed", logfile = path, echo = FALSE)
     expect_identical(normalize_logfile(alias), normalize_logfile(path))
     start <- as.numeric(Sys.time()) + 0.2
-    parallel::clusterApply(cl, 1:2, function(worker, path, alias, start) {
+    apply_log_workers(cl, 1:2, function(worker, path, alias, start) {
       Sys.sleep(max(0L, start - as.numeric(Sys.time())))
       logfile <- if (worker == 1L) alias else path
       for (i in 1:20) {
