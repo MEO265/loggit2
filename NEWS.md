@@ -1,5 +1,7 @@
 # loggit2 (development version)
 
+* Added `trace_loggit()` to log function entry and exit at DEBUG level.
+  Templates can include argument values on entry and `{returnValue}` on exit.
 * Made minor adjustments to improve code style.
 
 # loggit2 2.4.0
