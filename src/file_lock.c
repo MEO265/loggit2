@@ -16,6 +16,12 @@
    close a second POSIX descriptor for a lock inode owned by this process. */
 static int lock_scope_active = 0;
 
+/* Calling handlers run before the locked operation unwinds. They must not
+   try to acquire another lock while reporting that operation's conditions. */
+SEXP log_lock_active(void) {
+    return Rf_ScalarLogical(lock_scope_active);
+}
+
 #ifndef _WIN32
 static void io_error(const char *operation, const char *path, int code) {
     Rf_error("%s failed for '%s': %s (OS error %d)",

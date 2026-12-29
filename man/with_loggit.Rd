@@ -34,6 +34,8 @@ By default the connection opens before \code{exp} runs. A newly created log
 is removed if it remains empty. With process locking enabled, the first
 logged condition opens the connection. Opening, writing and closing each
 take the lock separately. Evaluating \code{exp} does not hold it.
+Conditions raised inside a locked log operation propagate unchanged.
+The handler skips logging them to avoid recursively acquiring a lock.
 }
 \examples{
 \dontrun{

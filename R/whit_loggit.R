@@ -14,6 +14,8 @@
 #' is removed if it remains empty. With process locking enabled, the first
 #' logged condition opens the connection. Opening, writing and closing each
 #' take the lock separately. Evaluating `exp` does not hold it.
+#' Conditions raised inside a locked log operation propagate unchanged.
+#' The handler skips logging them to avoid recursively acquiring a lock.
 #'
 #' @return The result of the expression.
 #'
@@ -69,7 +71,7 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
   result <- withVisible(withCallingHandlers(
     exp,
     error = function(e) {
-      if (log_error) {
+      if (log_error && !.Call(c_log_lock_active)) {
         loggit_internal(
           log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e),
           echo = echo, logfile = get_log_con(), lockfile = lockfile
@@ -77,7 +79,7 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
       }
     },
     warning = function(w) {
-      if (log_warn) {
+      if (log_warn && !.Call(c_log_lock_active)) {
         loggit_internal(
           log_lvl = "WARN", log_msg = conditionMessage(w), log_call = conditionCall(w),
           echo = echo, logfile = get_log_con(), lockfile = lockfile
@@ -85,7 +87,7 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
       }
     },
     message = function(m) {
-      if (log_info) {
+      if (log_info && !.Call(c_log_lock_active)) {
         loggit_internal(
           log_lvl = "INFO", log_msg = conditionMessage(m), log_call = conditionCall(m),
           echo = echo, logfile = get_log_con(), lockfile = lockfile

@@ -457,11 +457,9 @@ test_that("persistent connections serialize long appends and rotation", {
   expect_identical(sort(read_logs(path)$id), sort(expected))
 })
 
-test_that("condition-handler failures release an acquired lock", {
+test_that("with_loggit preserves errors raised while holding a log lock", {
   path <- normalize_logfile(tempfile())
-  # read_logs acquires the lock before rejecting the missing file. Its enclosing
-  # handler can fail while trying to log that error, but must release the lock.
-  expect_error(with_loggit(read_logs(path), logfile = path, echo = FALSE))
+  expect_identical_error(with_loggit(read_logs(path), logfile = path, echo = FALSE), read_logs(path))
   expect_false(file.exists(path))
   with_log_workers(1L, function(cl, pids) {
     expect_true(call_log_workers(cl, function(path) {
@@ -470,6 +468,19 @@ test_that("condition-handler failures release an acquired lock", {
     }, path)[[1L]])
   })
   expect_identical(read_logs(path)$log_msg, "after handler failure")
+})
+
+test_that("a warning inside locked rotation does not abort it or disable later logging", {
+  path <- tempfile()
+  output <- tempfile()
+  writeChar("a\nb\nc", path, eos = NULL)
+  expect_warning(suppressMessages(with_loggit({
+    base::message("before")
+    rotate_logs(2L, path)
+    base::message("after")
+  }, logfile = output, echo = FALSE)), "incomplete final line")
+  expect_identical(readLines(path), c("b", "c"))
+  expect_identical(read_logs(output)$log_msg, c("before\n", "after\n"))
 })
 
 test_that("with_loggit uses the shared lock for concurrent persistent writers", {
