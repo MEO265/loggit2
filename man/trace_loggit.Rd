@@ -8,8 +8,8 @@ trace_loggit(fun, message = NULL, exit = NULL, where = topenv(parent.frame()))
 }
 \arguments{
 \item{fun}{A function reference, such as \code{utils::write.table} or \code{my_function}.
-Character names are not supported. The reference is passed to \code{trace()}
-without changing its function or namespace resolution.}
+Character names are not supported. Bare names are looked up in \code{where}.
+Qualified names use the namespace resolution of \code{\link[base:trace]{base::trace()}}.}
 
 \item{message}{An entry message template, or \code{NULL} to disable entry logging.
 Placeholders such as \code{{file}} must name explicit formal arguments of \code{fun}.
@@ -34,6 +34,8 @@ Templates are checked before tracing is installed. At least one template must
 be supplied.
 
 Referenced arguments are evaluated on entry, including their default values.
+Omitted arguments with no default are shown as \code{"<missing>"}. Values that
+cannot be converted to character are shown by type, e.g. \code{"<environment>"}.
 Unreferenced arguments are not evaluated by the tracer. Vectors are collapsed
 with \code{", "}, and \code{NULL} is rendered as \code{"NULL"}. On exit, \code{{returnValue}} is
 obtained from \code{\link[base:returnValue]{base::returnValue()}}; it is rendered as \code{"<unavailable>"} when
@@ -45,8 +47,9 @@ evaluated. Local settings of \code{\link[=with_loggit]{with_loggit()}} do not ap
 \code{loggit()} calls.
 
 The restrictions of \code{trace()} also apply: tracing replaces an existing trace,
-and the cleanup function restores the untraced function. An \code{on.exit()} call
-with \code{add = FALSE} in the target function can replace the exit hook. Only calls
+and cleanup removes only the trace installed by this registration.
+An \code{on.exit()} call with \code{add = FALSE} in the target function can replace
+the exit hook. Only calls
 through the traced binding are affected; previously saved function copies are
 unchanged. Entry logs record attempted calls, including calls that later fail.
 Trace expressions do not recursively trigger other tracers.

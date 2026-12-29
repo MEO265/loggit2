@@ -76,6 +76,19 @@ test_that("entry templates evaluate a selected argument only once", {
   expect_identical(read_logs()$log_msg, "file-1 file-1")
 })
 
+test_that("omitted arguments and non-character results do not break a valid call", {
+  restore <- configure_trace_test()
+  on.exit(restore(), add = TRUE)
+  missing <- function(...) base::stop("do not call a masked missing()")
+  target <- function(x, y = 42L) if (base::missing(x)) y else x
+  stop_trace <- trace_loggit(target, "{x} {y}", "{returnValue}", where = environment())
+  on.exit(stop_trace(), add = TRUE)
+  expect_identical(target(), 42L)
+  object <- new.env()
+  expect_identical(target(object), object)
+  expect_identical(read_logs()$log_msg, c("<missing> 42", "42", "<environment> 42", "<environment>"))
+})
+
 test_that("exit templates preserve values and visibility on every normal return", {
   restore <- configure_trace_test()
   on.exit(restore(), add = TRUE)
@@ -104,15 +117,16 @@ test_that("exit-only tracing reports unavailable values without swallowing error
 test_that("exit hooks respect the target's on.exit handlers", {
   restore <- configure_trace_test()
   on.exit(restore(), add = TRUE)
-  cleaned <- FALSE
+  state <- new.env()
+  state$cleaned <- FALSE
   target <- function() {
-    on.exit(cleaned <<- TRUE, add = TRUE)
+    on.exit(state$cleaned <- TRUE, add = TRUE)
     invisible(7L)
   }
   stop_trace <- trace_loggit(target, exit = "end {returnValue}", where = environment())
   on.exit(stop_trace(), add = TRUE)
   expect_identical(withVisible(target()), list(value = 7L, visible = FALSE))
-  expect_true(cleaned)
+  expect_true(state$cleaned)
   expect_identical(read_logs()$log_msg, "end 7")
   stop_trace()
 
@@ -158,7 +172,9 @@ test_that("triple-colon references resolve and clean up as in trace", {
   restore <- configure_trace_test()
   on.exit(restore(), add = TRUE)
   original <- utils::write.table
-  stop_trace <- trace_loggit(utils:::write.table, "write", where = emptyenv())
+  stop_trace <- trace_loggit(
+    utils:::write.table, "write", where = emptyenv() # nolint: undesirable_operator_linter.
+  )
   on.exit(stop_trace(), add = TRUE)
   destination <- tempfile()
   on.exit(unlink(destination), add = TRUE)
@@ -186,6 +202,39 @@ test_that("where and bare aliases behave as in trace", {
   stop_trace <- trace_loggit(alias, "alias", where = environment())
   expect_s4_class(alias, "functionWithTrace")
   expect_false(inherits(utils::write.table, "functionWithTrace"))
+})
+
+test_that("where selects the definition for validation, tracing and cleanup", {
+  restore <- configure_trace_test()
+  on.exit(restore(), add = TRUE)
+  target <- function(x) "caller"
+  scope <- new.env(parent = emptyenv())
+  scope$target <- function(y) y + 1L
+  original <- scope$target
+  expect_error(trace_loggit(target, "{x}", where = scope), "Invalid placeholders")
+  expect_identical(scope$target, original)
+  stop_trace <- trace_loggit(target, "{y}", where = scope)
+  on.exit(stop_trace(), add = TRUE)
+  expect_identical(scope$target(2L), 3L)
+  expect_identical(target(2L), "caller")
+  expect_identical(read_logs()$log_msg, "2")
+  stop_trace()
+  expect_identical(scope$target, original)
+})
+
+test_that("old cleanup functions leave later traces and removed bindings alone", {
+  restore <- configure_trace_test()
+  on.exit(restore(), add = TRUE)
+  scope <- new.env(parent = emptyenv())
+  scope$only_here <- function(x) x
+  first <- trace_loggit(only_here, "first", where = scope)
+  second <- trace_loggit(only_here, "second", where = scope)
+  first()
+  expect_identical(scope$only_here(1L), 1L)
+  expect_identical(read_logs()$log_msg, "second")
+  rm("only_here", envir = scope)
+  expect_null(second())
+  expect_false(exists("only_here", envir = scope, inherits = FALSE))
 })
 
 test_that("functions exposing only dots support literal messages", {
