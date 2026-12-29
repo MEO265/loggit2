@@ -142,7 +142,7 @@ test_that("assign, superassignment, and replacements target the watched binding"
   on.exit(stop_watch(), add = TRUE)
   assign("x", c(3L, 4L), envir = scope)
   scope$x[2L] <- 5L
-  updater <- evalq(function() x <<- c(6L, 7L), envir = scope)
+  updater <- evalq(function() x <<- c(6L, 7L), envir = scope) # nolint: undesirable_operator_linter.
   updater()
   expect_identical(scope$x, c(6L, 7L))
   expect_identical(read_logs()$log_msg, c(
@@ -253,16 +253,16 @@ test_that("locked and existing active bindings are rejected without evaluating t
   expect_error(watch_loggit(value, where = scope), "locked")
   expect_true(bindingIsLocked("value", scope))
   unlockBinding("value", scope)
-  calls <- 0L
+  scope$calls <- 0L
   original <- function(value) {
-    calls <<- calls + 1L
+    scope$calls <- scope$calls + 1L
     2L
   }
   rm("value", envir = scope)
   makeActiveBinding("value", original, scope)
   expect_error(watch_loggit(value, where = scope), "existing active binding")
   expect_identical(activeBindingFunction("value", scope), original)
-  expect_identical(calls, 0L)
+  expect_identical(scope$calls, 0L)
   scope <- new.env()
   scope$value <- 3L
   lockEnvironment(scope, bindings = FALSE)
@@ -284,6 +284,28 @@ test_that("registration forces delayed values once and leaves failed promises in
   expect_error(watch_loggit(failed, where = scope), "initial value failed")
   expect_true(exists("failed", envir = scope, inherits = FALSE))
   expect_false(bindingIsActive("failed", scope))
+})
+
+test_that("registration preserves bindings changed while forcing the initial value", {
+  scope <- new.env()
+  delayedAssign("x", { scope$x <- 99L; 1L }, assign.env = scope)
+  expect_error(watch_loggit(x, where = scope), "changed during watch registration")
+  expect_identical(scope$x, 99L)
+  expect_false(bindingIsActive("x", scope))
+
+  delayedAssign("x", { lockBinding("x", scope); 2L }, assign.env = scope)
+  expect_error(watch_loggit(x, where = scope), "locked")
+  expect_true(bindingIsLocked("x", scope))
+  expect_identical(scope$x, 2L)
+
+  replacement <- function(...) 42L
+  delayedAssign("y", {
+    rm("y", envir = scope)
+    makeActiveBinding("y", replacement, scope)
+    3L
+  }, assign.env = scope)
+  expect_error(watch_loggit(y, where = scope), "existing active binding")
+  expect_identical(activeBindingFunction("y", scope), replacement)
 })
 
 test_that("function arguments and non-syntactic variable names can be watched", {
@@ -391,9 +413,9 @@ test_that("formatters run once per field and recursive changes do not loop", {
   on.exit(restore(), add = TRUE)
   scope <- new.env()
   scope$value <- 0L
-  calls <- 0L
+  scope$calls <- 0L
   restore_method <- register_watch_formatter("watch_recursive", function(x, ...) {
-    calls <<- calls + 1L
+    scope$calls <- scope$calls + 1L
     scope$value <- 9L
     "formatted"
   })
@@ -401,7 +423,7 @@ test_that("formatters run once per field and recursive changes do not loop", {
   stop_watch <- watch_loggit(value, "{newValue} {newValue}", where = scope)
   on.exit(stop_watch(), add = TRUE)
   scope$value <- structure(1L, class = "watch_recursive")
-  expect_identical(calls, 1L)
+  expect_identical(scope$calls, 1L)
   expect_identical(scope$value, 9L)
   expect_identical(read_logs()$log_msg, "formatted formatted")
   scope$value <- 10L

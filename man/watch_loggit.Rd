@@ -34,7 +34,8 @@ Reads return its current value without logging. Assignments using \verb{<-}, \ve
 when the old and new values differ according to \code{\link[base:identical]{base::identical()}}. The initial
 value is not logged. Registering a delayed binding or a function argument forces
 its initial value. Existing active bindings and locked environments or bindings
-are rejected.
+are rejected. If evaluating the initial value changes or locks the binding,
+registration fails and leaves the new binding in place.
 
 Entries use the current session-wide \code{loggit()} configuration with
 \code{echo = FALSE}; local settings of \code{\link[=with_loggit]{with_loggit()}} do not apply. With DEBUG

@@ -21,7 +21,8 @@
 #' when the old and new values differ according to [base::identical()]. The initial
 #' value is not logged. Registering a delayed binding or a function argument forces
 #' its initial value. Existing active bindings and locked environments or bindings
-#' are rejected.
+#' are rejected. If evaluating the initial value changes or locks the binding,
+#' registration fails and leaves the new binding in place.
 #'
 #' Entries use the current session-wide `loggit()` configuration with
 #' `echo = FALSE`; local settings of [with_loggit()] do not apply. With DEBUG
@@ -83,18 +84,26 @@ watch_loggit <- function(variable, message = NULL, where = parent.frame()) {
     base::stop("'where' must be an environment.", call. = FALSE)
   }
   formatter <- if (is.null(message)) describe_watch_changes else compile_watch_message(message)
-  if (!exists(name, envir = where, inherits = FALSE)) {
-    base::stop("Variable '", name, "' must exist directly in 'where'.", call. = FALSE)
-  }
-  if (environmentIsLocked(where) || bindingIsLocked(name, where)) {
-    base::stop("Cannot watch a locked binding or environment.", call. = FALSE)
-  }
-  if (bindingIsActive(name, where)) {
-    base::stop("Cannot replace an existing active binding.", call. = FALSE)
+  check_binding <- function() {
+    if (!exists(name, envir = where, inherits = FALSE)) {
+      base::stop("Variable '", name, "' must exist directly in 'where'.", call. = FALSE)
+    }
+    if (environmentIsLocked(where) || bindingIsLocked(name, where)) {
+      base::stop("Cannot watch a locked binding or environment.", call. = FALSE)
+    }
+    if (bindingIsActive(name, where)) {
+      base::stop("Cannot replace an existing active binding.", call. = FALSE)
+    }
   }
 
+  check_binding()
   state <- new.env(parent = emptyenv())
   state$value <- get(name, envir = where, inherits = FALSE)
+  # Forcing a promise can run arbitrary R code, including replacing its binding.
+  check_binding()
+  if (!identical(state$value, get(name, envir = where, inherits = FALSE))) {
+    base::stop("Variable '", name, "' changed during watch registration.", call. = FALSE)
+  }
   state$busy <- FALSE
   binding <- function(value) {
     if (.config$level < 4L) {
@@ -118,9 +127,11 @@ watch_loggit <- function(variable, message = NULL, where = parent.frame()) {
     }
     invisible(value)
   }
-  rm(list = name, envir = where)
-  makeActiveBinding(name, binding, where)
-  state$active <- TRUE
+  suspendInterrupts({
+    rm(list = name, envir = where)
+    makeActiveBinding(name, binding, where)
+    state$active <- TRUE
+  })
 
   invisible(function() {
     if (!state$active) return(invisible(NULL))
@@ -129,8 +140,10 @@ watch_loggit <- function(variable, message = NULL, where = parent.frame()) {
       if (environmentIsLocked(where) || bindingIsLocked(name, where)) {
         base::stop("Cannot restore a locked binding or environment.", call. = FALSE)
       }
-      rm(list = name, envir = where)
-      assign(name, state$value, envir = where)
+      suspendInterrupts({
+        rm(list = name, envir = where)
+        assign(name, state$value, envir = where)
+      })
     }
     state$active <- FALSE
     state$value <- NULL
