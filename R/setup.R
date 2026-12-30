@@ -13,8 +13,13 @@
 #'
 #' @keywords internal
 setup_safe_multi_process <- function() {
-  setting <- trimws(Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2"))
-  set_safe_multi_process(isTRUE(as.logical(setting)), confirm = FALSE)
+  safe_multi_process <- trimws(Sys.getenv(x = "SAFE_MULTI_PROCESS_LOGGIT2", unset = ""))
+  call_arg <- list(confirm = FALSE)
+  if (nzchar(safe_multi_process)) {
+    safe_multi_process <- as.logical(safe_multi_process)
+    if (!is.na(safe_multi_process)) call_arg <- c(safe_multi_process = safe_multi_process, call_arg)
+  }
+  do.call(set_safe_multi_process, call_arg)
 }
 
 #' Set up the logfile for the application
@@ -61,7 +66,7 @@ setup_timestamp_format <- function() {
 #'
 #' @keywords internal
 setup_echo <- function() {
-  echo <- Sys.getenv(x = "ECHO_LOGGIT2", unset = "")
+  echo <- trimws(Sys.getenv(x = "ECHO_LOGGIT2", unset = ""))
   call_arg <- list(confirm = FALSE)
   if (nzchar(echo)) {
     echo <- as.logical(echo)
