@@ -68,6 +68,8 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
     connection$con
   }
 
+  # Closing the connection explicitly lets close errors reach the caller.
+  # Returning the saved value alone would make even invisible results print.
   result <- withVisible(withCallingHandlers(
     exp,
     error = function(e) {
