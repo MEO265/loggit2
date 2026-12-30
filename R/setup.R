@@ -1,4 +1,17 @@
-# Read the startup default once. The setter only changes this R session.
+#' Initialize file locking for the current R session
+#'
+#' When the namespace loads, read `SAFE_MULTI_PROCESS_LOGGIT2`, trim
+#' surrounding whitespace and convert the value with [as.logical()].
+#' Only a result of `TRUE` enables locking. An unset, empty or invalid
+#' value leaves locking disabled.
+#'
+#' @details Later changes to the environment variable do not update a
+#' loaded namespace. Use [set_safe_multi_process()] to change the setting
+#' in the current session.
+#'
+#' @return The previous setting, invisibly, or `NULL` on first initialization.
+#'
+#' @keywords internal
 setup_safe_multi_process <- function() {
   setting <- trimws(Sys.getenv("SAFE_MULTI_PROCESS_LOGGIT2"))
   set_safe_multi_process(isTRUE(as.logical(setting)), confirm = FALSE)
