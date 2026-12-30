@@ -66,6 +66,47 @@ loggit2::with_loggit(logfile = "logfile2.log", {
 loggit2::set_logfile(old_log)
 ```
 
+### Sharing a local log across R processes
+
+Locking is off by default. Enable it in every process that reads, writes
+or rotates the same local log, including the main process if it uses the
+file. The setter changes only the R session that calls it.
+
+**New PSOCK workers** start fresh R sessions. For local workers, put
+`SAFE_MULTI_PROCESS_LOGGIT2=TRUE` in your project's `.Renviron` before
+starting R or run the following in a fresh session. Each process reads
+the variable when it loads loggit2.
+
+```{r, eval = FALSE}
+Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = "TRUE")
+library(loggit2)
+cl <- parallel::makePSOCKcluster(2L)
+parallel::clusterEvalQ(cl, loggit2::get_safe_multi_process())
+parallel::stopCluster(cl)
+```
+
+**Fork workers** on Linux and macOS inherit the setting from the main
+process. Enable locking before calling `parallel::mclapply()` or
+`parallel::makeForkCluster()`.
+
+```{r, eval = FALSE}
+loggit2::set_safe_multi_process(TRUE)
+parallel::mclapply(1:2, function(i) loggit2::get_safe_multi_process(),
+                   mc.cores = 2L)
+```
+
+**Existing PSOCK or fork clusters** keep their own settings when you
+change the main session. With a running cluster `cl`, enable locking on
+every worker and check that each returns `TRUE`.
+
+```{r, eval = FALSE}
+loggit2::set_safe_multi_process(TRUE)
+parallel::clusterEvalQ(cl, {
+  loggit2::set_safe_multi_process(TRUE, confirm = FALSE)
+  loggit2::get_safe_multi_process()
+})
+```
+
 ### Log level
 The log level can be set either via the environment variable `LEVEL_LOGGIT2` or the function `set_log_level()`. The `.loggit` argument can also be passed to the wrappers of the base R condition handler to enforce logging (`TRUE`) or suppress it (`FALSE`). The logging function `loggit()` can enforce logging through the `ignore_log_level` argument. `with_loggit()` allows setting a log level for the code block being executed.
 ```{r, error = TRUE}

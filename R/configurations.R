@@ -14,6 +14,9 @@
 #'
 #' @details No logs outside of a temporary directory will be written until this is set explicitly, as per CRAN policy.
 #' Therefore, the default behavior is to create a file named `loggit.log` in your system's temporary directory.
+#' With locking enabled and `create = TRUE`, initialization uses the same lock
+#' as appends. The parent directory must exist and is normalized even when the
+#' log does not yet exist. See [loggit()] for locking guarantees.
 #'
 #' @return Invisible the previous log file path.
 #'
@@ -27,7 +30,7 @@ set_logfile <- function(logfile = NULL, confirm = TRUE, create = TRUE) {
   if (is.null(logfile)) {
     logfile <- file.path(tempdir(), "loggit.log")
   }
-  if (create && !file.exists(logfile)) file.create(logfile)
+  if (create) with_log_lock(logfile, if (!file.exists(logfile)) file.create(logfile))
   .config[["logfile"]] <- normalizePath(logfile, winslash = "/", mustWork = FALSE)
   if (confirm) base::message("Log file set to ", .config[["logfile"]])
   return(invisible(old))
@@ -45,6 +48,87 @@ set_logfile <- function(logfile = NULL, confirm = TRUE, create = TRUE) {
 #' @export
 get_logfile <- function() {
   .config[["logfile"]]
+}
+
+
+#' Control Multi-Process Safety
+#'
+#' Enable or disable file locking for this R process. Locking is off by default.
+#'
+#' @param safe_multi_process Use file locks for log reads, writes and rotation?
+#'   A single non-missing logical value.
+#' @param confirm Print confirmation of the setting?
+#'
+#' @details **Enable locking in every process that reads, writes or rotates
+#' the same local log**, including the main process if it uses the file.
+#' A process with locking disabled can access the file while another process
+#' holds the lock. Disabling locking leaves existing `.lock` files in place.
+#'
+#' `set_safe_multi_process(TRUE)` changes only the current R session and
+#' leaves the environment variable unchanged. Each process reads
+#' `SAFE_MULTI_PROCESS_LOGGIT2` once when it loads loggit2. An unset, empty
+#' or invalid value defaults to `FALSE`.
+#'
+#' @section PSOCK workers:
+#' Each worker starts a fresh R session. Calling the setter in the main
+#' process alone leaves PSOCK workers at their own settings.
+#'
+#' For new local workers, put `SAFE_MULTI_PROCESS_LOGGIT2=TRUE` in your
+#' project's `.Renviron` before starting R, or run the following in a fresh
+#' R session before loading loggit2 and starting the cluster.
+#'
+#' ```r
+#' Sys.setenv(SAFE_MULTI_PROCESS_LOGGIT2 = "TRUE")
+#' library(loggit2)
+#' cl <- parallel::makePSOCKcluster(2L)
+#' parallel::clusterEvalQ(cl, loggit2::get_safe_multi_process())
+#' parallel::stopCluster(cl)
+#' ```
+#'
+#' @section Fork workers:
+#' On Linux and macOS, forked workers inherit the current setting of an
+#' already loaded loggit2 package. Enable locking in the main process
+#' **before** calling `parallel::mclapply()` or `parallel::makeForkCluster()`.
+#'
+#' ```r
+#' loggit2::set_safe_multi_process(TRUE)
+#' parallel::mclapply(1:2, function(i) loggit2::get_safe_multi_process(),
+#'                    mc.cores = 2L)
+#' ```
+#'
+#' @section Existing PSOCK or fork clusters:
+#' For a running cluster `cl`, use `parallel::clusterEvalQ()` to update every
+#' worker before accessing the shared log. The last line in the block returns
+#' the new setting, so each worker should report `TRUE`.
+#'
+#' ```r
+#' loggit2::set_safe_multi_process(TRUE)
+#' parallel::clusterEvalQ(cl, {
+#'   loggit2::set_safe_multi_process(TRUE, confirm = FALSE)
+#'   loggit2::get_safe_multi_process()
+#' })
+#' ```
+#'
+#' @return The setter invisibly returns the previous setting. The getter
+#' returns the current logical setting.
+#'
+#' @examples get_safe_multi_process()
+#' @rdname safe_multi_process
+#' @export
+set_safe_multi_process <- function(safe_multi_process = FALSE, confirm = TRUE) {
+  base::stopifnot("safe_multi_process must be TRUE or FALSE" =
+                    is.logical(safe_multi_process) && length(safe_multi_process) == 1L &&
+                    !is.na(safe_multi_process))
+  old <- get_safe_multi_process()
+  .config[["safe_multi_process"]] <- safe_multi_process
+  if (confirm) base::message("Multi-process safety set to ", safe_multi_process)
+  invisible(old)
+}
+
+#' @rdname safe_multi_process
+#' @export
+get_safe_multi_process <- function() {
+  .config[["safe_multi_process"]]
 }
 
 

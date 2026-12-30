@@ -1,0 +1,83 @@
+test_that("PSOCK workers load quietly and can enable locking on a running cluster", {
+  with_log_workers(2L, initialize = FALSE, code = function(cl, pids) {
+    loader <- load_log_worker
+    environment(loader) <- globalenv()
+    initial <- apply_log_workers(cl, c(TRUE, FALSE), function(keep_setting, path, load_package) {
+      if (!keep_setting) Sys.unsetenv("SAFE_MULTI_PROCESS_LOGGIT2")
+      old <- options(warn = 2L)
+      on.exit(options(old), add = TRUE)
+      load_package(path)
+    }, find.package("loggit2"), loader)
+    expect_identical(initial, list(TRUE, FALSE))
+
+    old <- set_safe_multi_process(TRUE, confirm = FALSE)
+    on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
+    expect_identical(parallel::clusterEvalQ(cl, loggit2::get_safe_multi_process()), initial)
+    enabled <- parallel::clusterEvalQ(cl, {
+      loggit2::set_safe_multi_process(TRUE, confirm = FALSE)
+      loggit2::get_safe_multi_process()
+    })
+    expect_identical(enabled, list(TRUE, TRUE))
+  })
+})
+
+test_that("fork workers inherit the setting at the time of the fork", {
+  skip_on_os("windows")
+  old <- set_safe_multi_process(TRUE, confirm = FALSE)
+  on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
+  child <- parallel::mcparallel(loggit2::get_safe_multi_process(), silent = TRUE)
+  set_safe_multi_process(FALSE, confirm = FALSE)
+  expect_true(parallel::mccollect(child)[[1L]])
+  expect_false(get_safe_multi_process())
+})
+
+test_that("default logging keeps the original connection behavior without a sidecar", {
+  old <- set_safe_multi_process(confirm = FALSE)
+  on.exit(set_safe_multi_process(old, confirm = FALSE), add = TRUE)
+  expect_false(get_safe_multi_process())
+  path <- tempfile()
+  old_file <- get_logfile()
+  on.exit(set_logfile(old_file, confirm = FALSE, create = FALSE), add = TRUE)
+  expect_true(with_loggit(file.exists(path), logfile = path))
+  expect_false(file.exists(path))
+  set_logfile(path, confirm = FALSE)
+  loggit("INFO", "first", echo = FALSE)
+  suppressMessages(with_loggit(base::message("second"), echo = FALSE))
+  expect_identical(read_logs()$log_msg, c("first", "second\n"))
+  rotate_logs(1L)
+  expect_identical(read_logs()$log_msg, "second\n")
+  expect_false(file.exists(paste0(path, ".lock")))
+})
+
+test_that("disabling locking bypasses every log operation and can be reversed", {
+  old <- set_safe_multi_process(FALSE, confirm = FALSE)
+  old_logfile <- get_logfile()
+  path <- tempfile()
+  lock_path <- paste0(path, ".lock")
+  on.exit({
+    set_safe_multi_process(old, confirm = FALSE)
+    set_logfile(old_logfile, confirm = FALSE, create = FALSE)
+    unlink(c(path, lock_path), recursive = TRUE)
+  }, add = TRUE)
+  # A directory cannot be opened as a lock file, so any lock attempt would fail.
+  dir.create(lock_path)
+  set_logfile(path, confirm = FALSE)
+  loggit("INFO", "first", logfile = path, echo = FALSE)
+  expect_identical(read_logs(path)$log_msg, "first")
+  rotate_logs(0L, path)
+  suppressMessages(with_loggit({
+    base::message("second")
+    rotate_logs(0L, path)
+    base::message("third")
+  }, logfile = path, echo = FALSE))
+  expect_identical(read_logs(path)$log_msg, "third\n")
+  unlink(lock_path, recursive = TRUE)
+  rotate_logs(1L, path)
+  expect_false(file.exists(lock_path))
+  set_safe_multi_process(TRUE, confirm = FALSE)
+  loggit("INFO", "locked again", logfile = path, echo = FALSE)
+  expect_true(file.exists(lock_path))
+  set_safe_multi_process(FALSE, confirm = FALSE)
+  rotate_logs(0L, path)
+  expect_true(file.exists(lock_path))
+})

@@ -30,6 +30,12 @@ This is particularly useful for code that cannot be customized, e.g. from third-
 \details{
 If \code{loggit2} handlers are already used in the expression, this can lead to conditions being logged
 twice (in the same or different files).
+By default the connection opens before \code{exp} runs. A newly created log
+is removed if it remains empty. With process locking enabled, the first
+logged condition opens the connection. Opening, writing and closing each
+take the lock separately. Evaluating \code{exp} does not hold it.
+Conditions raised inside a locked log operation propagate unchanged.
+The handler skips logging them to avoid recursively acquiring a lock.
 }
 \examples{
 \dontrun{

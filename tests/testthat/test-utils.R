@@ -63,11 +63,9 @@ test_that("rotate_logs preserves sanitization", {
   file.copy("testdata/test.loggit", tmp_log)
   on.exit(file.remove(tmp_log))
 
-  bevor <- read_logs(tmp_log)
-
   rotate_lines <- 3L
   rotate_logs(rotate_lines = rotate_lines, logfile = tmp_log)
-  expect_snapshot_file(tmp_log)
+  expect_snapshot_file(tmp_log, compare = compare_file_text)
 
 })
 
@@ -83,15 +81,18 @@ cleanup()
 
 test_that("convert_to_csv", {
   tmp_dir <- tempdir()
-  convert_to_csv(file = file.path(tmp_dir, "test.csv"), logfile = "testdata/test.loggit")
-  convert_to_csv(file = file.path(tmp_dir, "test_reverse.csv"), logfile = "testdata/test.loggit", last_first = TRUE)
+  logfile <- tempfile(fileext = ".loggit")
+  on.exit(unlink(c(logfile, paste0(logfile, ".lock"))), add = TRUE)
+  file.copy("testdata/test.loggit", logfile)
+  convert_to_csv(file = file.path(tmp_dir, "test.csv"), logfile = logfile)
+  convert_to_csv(file = file.path(tmp_dir, "test_reverse.csv"), logfile = logfile, last_first = TRUE)
   convert_to_csv(
-    file = file.path(tmp_dir, "test_with_lf.csv"), unsanitize = TRUE, logfile = "testdata/test.loggit"
+    file = file.path(tmp_dir, "test_with_lf.csv"), unsanitize = TRUE, logfile = logfile
   )
 
-  expect_snapshot_file(file.path(tmp_dir, "test.csv"))
-  expect_snapshot_file(file.path(tmp_dir, "test_reverse.csv"))
-  expect_snapshot_file(file.path(tmp_dir, "test_with_lf.csv"))
+  expect_snapshot_file(file.path(tmp_dir, "test.csv"), compare = compare_file_text)
+  expect_snapshot_file(file.path(tmp_dir, "test_reverse.csv"), compare = compare_file_text)
+  expect_snapshot_file(file.path(tmp_dir, "test_with_lf.csv"), compare = compare_file_text)
 })
 
 library(testthat)

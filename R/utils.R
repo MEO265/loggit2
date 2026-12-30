@@ -16,8 +16,6 @@
 #' @export
 read_logs <- function(logfile = get_logfile(), unsanitize = TRUE, last_first = FALSE) {
 
-  base::stopifnot("Log file does not exist" = file.exists(logfile))
-
   log <- read_ndjson(logfile, unsanitize = unsanitize, last_first = last_first)
 
   if (nrow(log) == 0L) {
@@ -35,6 +33,13 @@ read_logs <- function(logfile = get_logfile(), unsanitize = TRUE, last_first = F
 #' @param rotate_lines The number of log entries to keep in the logfile.
 #' @param logfile Log file to truncate.
 #'
+#' @details Rotation keeps the last `rotate_lines` entries, with zero clearing
+#' the file. There are no automatic thresholds or archives. With locking
+#' enabled, one lock covers reading and rewriting the current file.
+#' The persistent `<logfile>.lock` sidecar is never rotated.
+#' An error or interrupt while rewriting can leave an incomplete file.
+#' See [loggit()] for the scope and limits of process safety.
+#'
 #' @return Invisible `NULL`.
 #'
 #' @examples
@@ -47,7 +52,29 @@ read_logs <- function(logfile = get_logfile(), unsanitize = TRUE, last_first = F
 #' }
 #' @export
 rotate_logs <- function(rotate_lines = 100000L, logfile = get_logfile()) {
-  base::stopifnot(rotate_lines >= 0L, "Log file does not exist" = file.exists(logfile))
+  base::stopifnot(rotate_lines >= 0L)
+  with_log_lock(logfile, rotate_logs_unlocked(rotate_lines, logfile))
+  invisible(NULL)
+}
+
+#' Rotate a log file without acquiring another lock
+#'
+#' Keep the last `rotate_lines` lines of an existing log file. Zero clears
+#' the file. If the file already fits a positive limit, leave it unchanged.
+#'
+#' @param rotate_lines A non-negative whole number of lines to retain.
+#' @param logfile Path to an existing log file.
+#'
+#' @details [rotate_logs()] checks that the limit is non-negative and calls
+#' this helper via [with_log_lock()]. When locking is enabled, the caller
+#' must hold the same exclusive lock across the read and rewrite to prevent
+#' other processes using the lock from appending lines between these steps.
+#'
+#' @inherit rotate_logs return
+#'
+#' @keywords internal
+rotate_logs_unlocked <- function(rotate_lines, logfile) {
+  base::stopifnot("Log file does not exist" = file.exists(logfile))
   if (rotate_lines == 0L) {
     cat(NULL, file = logfile)
     return(invisible(NULL))

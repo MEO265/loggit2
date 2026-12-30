@@ -5,10 +5,17 @@
 #'
 #' @param exp An `expression` to evaluate.
 #' @param log_level The log level to use.
+#' @param logfile Path of log file to write to.
 #' @inheritParams loggit
 #'
 #' @details If `loggit2` handlers are already used in the expression, this can lead to conditions being logged
 #' twice (in the same or different files).
+#' By default the connection opens before `exp` runs. A newly created log
+#' is removed if it remains empty. With process locking enabled, the first
+#' logged condition opens the connection. Opening, writing and closing each
+#' take the lock separately. Evaluating `exp` does not hold it.
+#' Conditions raised inside a locked log operation propagate unchanged.
+#' The handler skips logging them to avoid recursively acquiring a lock.
 #'
 #' @return The result of the expression.
 #'
@@ -35,36 +42,64 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
   log_warn <- log_level >= 2L
   log_info <- log_level >= 3L
 
-  exists_on_start <- file.exists(logfile)
-  log_con <- file(description = logfile, open = "a")
+  lockfile <- NULL
+  remove_empty <- FALSE
+  connection <- new.env(parent = emptyenv())
+  if (get_safe_multi_process()) {
+    logfile <- normalize_logfile(logfile)
+    lockfile <- paste0(logfile, ".lock")
+  } else {
+    # Keep the original eager open and error timing for single-process use.
+    remove_empty <- !file.exists(logfile)
+    connection$con <- file(logfile, open = "a")
+    if (remove_empty) logfile <- normalizePath(logfile, winslash = "/", mustWork = FALSE)
+  }
   on.exit({
-    close(con = log_con)
-    if (!exists_on_start && file.size(logfile) == 0L) file.remove(logfile) # nocov
-  }, add = TRUE, after = FALSE)
+    if (!is.null(connection$con)) {
+      tryCatch(with_log_lock(logfile, close(connection$con), lockfile = lockfile), error = function(e) NULL)
+    }
+    if (remove_empty && isTRUE(file.size(logfile) == 0L)) file.remove(logfile)
+  }, add = TRUE)
+  # Never delete an empty shared file that another process might already use.
+  get_log_con <- function() {
+    if (is.null(connection$con)) {
+      with_log_lock(logfile, connection$con <- file(logfile, open = "a"), lockfile = lockfile)
+    }
+    connection$con
+  }
 
-
-  withCallingHandlers(
+  # Closing the connection explicitly lets close errors reach the caller.
+  # Returning the saved value alone would make even invisible results print.
+  result <- withVisible(withCallingHandlers(
     exp,
     error = function(e) {
-      if (log_error) {
+      if (log_error && !.Call(c_log_lock_active)) {
         loggit_internal(
-          log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e), echo = echo, logfile = log_con
+          log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e),
+          echo = echo, logfile = get_log_con(), lockfile = lockfile
         )
       }
     },
     warning = function(w) {
-      if (log_warn) {
+      if (log_warn && !.Call(c_log_lock_active)) {
         loggit_internal(
-          log_lvl = "WARN", log_msg = conditionMessage(w), log_call = conditionCall(w), echo = echo, logfile = log_con
+          log_lvl = "WARN", log_msg = conditionMessage(w), log_call = conditionCall(w),
+          echo = echo, logfile = get_log_con(), lockfile = lockfile
         )
       }
     },
     message = function(m) {
-      if (log_info) {
+      if (log_info && !.Call(c_log_lock_active)) {
         loggit_internal(
-          log_lvl = "INFO", log_msg = conditionMessage(m), log_call = conditionCall(m), echo = echo, logfile = log_con
+          log_lvl = "INFO", log_msg = conditionMessage(m), log_call = conditionCall(m),
+          echo = echo, logfile = get_log_con(), lockfile = lockfile
         )
       }
     }
-  )
+  ))
+  if (!is.null(connection$con)) {
+    with_log_lock(logfile, close(connection$con), lockfile = lockfile)
+    connection$con <- NULL
+  }
+  if (result$visible) result$value else invisible(result$value)
 }

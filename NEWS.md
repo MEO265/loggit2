@@ -1,5 +1,11 @@
 # loggit2 (development version)
 
+* File locking for shared local logs is off by default. Enable it in every
+  participating process with `SAFE_MULTI_PROCESS_LOGGIT2=TRUE` at startup
+  or `set_safe_multi_process(TRUE)` at runtime. See `?set_safe_multi_process`
+  for PSOCK and fork examples.
+* `ECHO_LOGGIT2` now ignores surrounding whitespace. For example, `" FALSE "`
+  disables console output.
 * Made minor adjustments to improve code style.
 
 # loggit2 2.4.0

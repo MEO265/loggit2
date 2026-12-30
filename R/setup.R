@@ -1,3 +1,27 @@
+#' Initialize file locking for the current R session
+#'
+#' When the namespace loads, read `SAFE_MULTI_PROCESS_LOGGIT2`, trim
+#' surrounding whitespace and convert the value with [as.logical()].
+#' Only a result of `TRUE` enables locking. An unset, empty or invalid
+#' value leaves locking disabled.
+#'
+#' @details Later changes to the environment variable do not update a
+#' loaded namespace. Use [set_safe_multi_process()] to change the setting
+#' in the current session.
+#'
+#' @return The previous setting, invisibly, or `NULL` on first initialization.
+#'
+#' @keywords internal
+setup_safe_multi_process <- function() {
+  safe_multi_process <- trimws(Sys.getenv(x = "SAFE_MULTI_PROCESS_LOGGIT2", unset = ""))
+  call_arg <- list(confirm = FALSE)
+  if (nzchar(safe_multi_process)) {
+    safe_multi_process <- as.logical(safe_multi_process)
+    if (!is.na(safe_multi_process)) call_arg <- c(safe_multi_process = safe_multi_process, call_arg)
+  }
+  do.call(set_safe_multi_process, call_arg)
+}
+
 #' Set up the logfile for the application
 #'
 #' This function retrieves the logfile path from the environment variable "FILE_LOGGIT2".
@@ -42,7 +66,7 @@ setup_timestamp_format <- function() {
 #'
 #' @keywords internal
 setup_echo <- function() {
-  echo <- Sys.getenv(x = "ECHO_LOGGIT2", unset = "")
+  echo <- trimws(Sys.getenv(x = "ECHO_LOGGIT2", unset = ""))
   call_arg <- list(confirm = FALSE)
   if (nzchar(echo)) {
     echo <- as.logical(echo)

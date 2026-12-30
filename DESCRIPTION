@@ -17,8 +17,9 @@ License: MIT + file LICENSE
 Depends: R (>= 4.0)
 Suggests:
     knitr (>= 1.19),
+    pkgload,
     rmarkdown (>= 1.8),
-    testthat (>= 3.0),
+    testthat (>= 3.1.7),
     utils
 URL: https://github.com/MEO265/loggit2, https://r-loggit.org/
 BugReports: https://github.com/MEO265/loggit2/issues
