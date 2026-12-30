@@ -57,13 +57,14 @@ setup_echo <- function() {
 #' If the environment variable is set, it will be used as the log level.
 #' If the environment variable is not set, the log level will be set to the default value.
 #'
-#' @details The environment variable must be set to one of: "DEBUG", "INFO", "WARN", "ERROR" or "NONE".
+#' @details Surrounding whitespace is ignored. Use `DEBUG`, `INFO`, `WARN`, `ERROR` or `NONE`.
+#' An empty or invalid value defaults to `DEBUG`.
 #'
 #' @inherit set_log_level return
 #'
 #' @keywords internal
 setup_log_level <- function() {
-  log_level <- Sys.getenv(x = "LEVEL_LOGGIT2", unset = "")
+  log_level <- trimws(Sys.getenv(x = "LEVEL_LOGGIT2", unset = ""))
   call_arg <- list(confirm = FALSE)
   if (nzchar(log_level)) {
     log_level <- tryCatch({

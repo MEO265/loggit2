@@ -1,5 +1,7 @@
 # loggit2 (development version)
 
+* `LEVEL_LOGGIT2` now ignores surrounding whitespace. For example, `" INFO "`
+  selects the INFO log level.
 * Made minor adjustments to improve code style.
 
 # loggit2 2.4.0

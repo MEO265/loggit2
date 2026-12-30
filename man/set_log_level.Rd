@@ -21,7 +21,7 @@ Set Log Level
 Log levels are as follows:
 DEBUG: 4
 INFO: 3
-WARNING: 2
+WARN: 2
 ERROR: 1
 NONE: 0
 }
