@@ -81,7 +81,17 @@ test_that("setup_log_level", {
   expect_silent(setup_log_level())
   expect_identical(get_log_level(), expected = 3L)
 
+  Sys.setenv(LEVEL_LOGGIT2 = " \tWARN ")
+  expect_silent(setup_log_level())
+  expect_identical(get_log_level(), expected = 2L)
+  expect_identical(Sys.getenv("LEVEL_LOGGIT2"), " \tWARN ")
+
+  Sys.setenv(LEVEL_LOGGIT2 = "   ")
+  expect_silent(setup_log_level())
+  expect_identical(get_log_level(), expected = 4L)
+
   # Test that the default log level is set correctly
+  set_log_level(level = 3L, confirm = FALSE)
   Sys.unsetenv("LEVEL_LOGGIT2")
   expect_silent(setup_log_level())
   expect_identical(get_log_level(), expected = 4L)

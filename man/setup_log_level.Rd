@@ -15,6 +15,7 @@ If the environment variable is set, it will be used as the log level.
 If the environment variable is not set, the log level will be set to the default value.
 }
 \details{
-The environment variable must be set to one of: "DEBUG", "INFO", "WARN", "ERROR" or "NONE".
+Surrounding whitespace is ignored. Use \code{DEBUG}, \code{INFO}, \code{WARN}, \code{ERROR} or \code{NONE}.
+An empty or invalid value defaults to \code{DEBUG}.
 }
 \keyword{internal}
