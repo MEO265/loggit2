@@ -10,6 +10,8 @@
 * The NDJSON writer now escapes all control characters and writes UTF-8.
 * Invalid UTF-8 bytes are replaced with hexadecimal markers independently of the system encoding.
   `read_logs()` warns with the affected line numbers.
+* File write failures preserve the original condition. If opening the log fails, the warning from `file()`
+  retains the path and the operating system's explanation.
 
 ## Minor Changes
 * Made minor adjustments to improve code style.

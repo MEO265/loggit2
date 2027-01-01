@@ -63,11 +63,57 @@ write_ndjson <- function(log_df, logfile = get_logfile(), echo = get_echo(), ove
 
   # Cat out if echo is on, and write to log file
   if (echo) cat(logdata, sep = "\n")
-  if (!inherits(logfile, "connection")) {
-    logfile <- file(logfile, open = if (overwrite) "w" else "a")
-    on.exit(close(logfile))
-  }
-  writeLines(logdata, logfile, useBytes = TRUE)
+  tryCatch({
+    if (!inherits(logfile, "connection")) {
+      logfile <- open_log_file(logfile, if (overwrite) "w" else "a")
+      if (is.null(logfile)) return(invisible(NULL))
+      on.exit(close(logfile))
+    }
+    writeLines(logdata, logfile, useBytes = TRUE)
+  }, error = report_log_failure)
+}
+
+#' Open a log file for writing
+#'
+#' @param path The path to the log file.
+#' @param mode The file mode, either `"a"` to append or `"w"` to overwrite.
+#' @return An open connection or `NULL` if opening the file failed.
+#' @keywords internal
+open_log_file <- function(path, mode) {
+  # file() can warn with the path and OS error before raising "cannot open the connection".
+  # Observe the warning without muffling it so callers receive the detailed diagnostic.
+  state <- new.env(parent = emptyenv())
+  state$warned <- FALSE
+  tryCatch(
+    withCallingHandlers(file(path, open = mode), warning = function(w) state$warned <- TRUE),
+    error = function(e) {
+      # Normally the warning already explains the failure. With warn >= 2, R promotes
+      # it to an error before printing it. We catch that error here, so we must report
+      # it even though the calling handler saw a warning. A bare error also needs reporting.
+      if (!state$warned || getOption("warn") >= 2L) report_log_failure(e)
+      NULL
+    }
+  )
+}
+
+#' Report a failed log write
+#'
+#' Warn about the failed write without masking the condition being logged.
+#' If warnings are promoted to errors, report the failure as a message.
+#'
+#' @param error The error raised while opening or writing the log.
+#' @return Invisible `NULL`.
+#' @keywords internal
+report_log_failure <- function(error) {
+  detail <- conditionMessage(error)
+  # This new warning can itself become an error under warn >= 2. Report it as a
+  # message in that case so the wrapper can still signal the original condition.
+  # Otherwise a failed log write during stop("original") would hide "original".
+  tryCatch(
+    base::warning("Unable to write the log file: ", detail, call. = FALSE),
+    error = function(e) base::message("Unable to write the log file: ", detail)
+  )
+  invisible(NULL)
 }
 
 #' Read ndJSON-formatted log file

@@ -202,3 +202,63 @@ test_that("uncaught errors terminate a script without an extra wrapper in the tr
     expect_false(any(grepl("<Anonymous>", output, fixed = TRUE)))
   }
 })
+
+test_that("a missing directory cannot replace the original condition", {
+  path <- file.path(tempfile(), "app.log")
+  old <- set_logfile(path, create = FALSE, confirm = FALSE)
+  on.exit(set_logfile(old, create = FALSE, confirm = FALSE))
+  expect_warning(loggit("INFO", "entry", echo = FALSE), "app.log", fixed = TRUE)
+  expect_warning(expect_message(message("original", echo = FALSE), "original"), "app.log", fixed = TRUE)
+  expect_warning(expect_error(stop("original", echo = FALSE), "original"), "app.log", fixed = TRUE)
+  expect_warning(expect_identical(with_loggit(42L), 42L), "app.log", fixed = TRUE)
+
+  settings <- options(warn = 2L)
+  on.exit(options(settings), add = TRUE)
+  expect_message(expect_error(stop("original", echo = FALSE), "original"), "Unable to write")
+  expect_message(expect_error(with_loggit(base::stop("original")), "original"), "Unable to write")
+})
+
+test_that("a failed write leaves the original warning and its call intact", {
+  path <- file.path(tempfile(), "app.log")
+  old <- set_logfile(path, create = FALSE, confirm = FALSE)
+  echo <- set_echo(FALSE, confirm = FALSE)
+  on.exit({
+    set_logfile(old, create = FALSE, confirm = FALSE)
+    set_echo(echo, confirm = FALSE)
+  })
+  emit <- function(handler) handler("original")
+  handler <- base::warning
+  expected <- tryCatch(emit(handler), warning = identity)
+  handler <- warning
+  state <- new.env(parent = emptyenv())
+  state$warnings <- list()
+  withCallingHandlers(
+    emit(handler),
+    warning = function(w) {
+      state$warnings[[length(state$warnings) + 1L]] <- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_length(state$warnings, 2L)
+  expect_match(conditionMessage(state$warnings[[1L]]), "app.log", fixed = TRUE)
+  expect_identical(state$warnings[[2L]], expected)
+})
+
+test_that("an unavailable scoped log evaluates the expression once with its original visibility", {
+  path <- file.path(tempfile(), "app.log")
+  state <- new.env(parent = emptyenv())
+  state$calls <- 0L
+  run <- function() {
+    state$calls <- state$calls + 1L
+    invisible(42L)
+  }
+  expect_warning(result <- withVisible(with_loggit(run(), logfile = path)), "app.log", fixed = TRUE)
+  expect_identical(result, list(value = 42L, visible = FALSE))
+  expect_identical(state$calls, 1L)
+})
+
+test_that("a connection error without a preceding warning still produces a diagnostic", {
+  connection <- textConnection("data", open = "r")
+  on.exit(close(connection))
+  expect_warning(write_ndjson(list(msg = "entry"), connection, echo = FALSE), "Unable to write")
+})

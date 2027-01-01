@@ -36,7 +36,8 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
   log_info <- log_level >= 3L
 
   exists_on_start <- file.exists(logfile)
-  log_con <- file(description = logfile, open = "a")
+  log_con <- open_log_file(logfile, "a")
+  if (is.null(log_con)) return(exp)
   on.exit({
     close(con = log_con)
     if (!exists_on_start && file.size(logfile) == 0L) file.remove(logfile) # nocov
