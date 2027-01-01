@@ -12,6 +12,9 @@
   `read_logs()` warns with the affected line numbers.
 * File write failures preserve the original condition. If opening the log fails, the warning from `file()`
   retains the path and the operating system's explanation.
+* Nested messages and warnings now finish evaluating their arguments and log forwarded conditions, including errors.
+* `warning()` honors `immediate.` and `noBreaks.` and preserves the caller's traceback when promoted to an error.
+* `message()`, `warning()` and `stop()` use the caller's translation domain by default, including in the log.
 
 ## Minor Changes
 * Made minor adjustments to improve code style.

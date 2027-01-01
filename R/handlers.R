@@ -21,39 +21,21 @@
 #' }
 #' @export
 message <- function(..., domain = NULL, appendLF = TRUE, .loggit = NA, echo = get_echo()) {
-  # If the input is a condition, the base function does not allow additional input
-  # If the input is not a condition, the call of the message must be set manually
-  # to avoid loggit2::message being displayed as a call
-  is_condition <- (...length() == 1L && inherits(..1, "condition"))
-  call <- sys.call()
-
-  if (is_condition) {
-    tryCatch({
-      base::message(..1)
-    }, message = function(m) {
-      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 3L)) {
-        call_options <- get_call_options()
-        call_options[["full_stack"]] <- FALSE
-        loggit_internal(
-          log_lvl = "INFO", log_msg = conditionMessage(m), log_call = conditionCall(m),
-          echo = echo, call_options = call_options
-        )
-      }
-      # If signalCondition was used there would be no output to the console
-      base::message(m)
-    })
+  is_condition <- ...length() == 1L && inherits(..1, "condition")
+  condition <- if (is_condition) {
+    ..1
   } else {
-    tryCatch({
-      base::message(..., domain = domain, appendLF = appendLF)
-    }, message = function(m) {
-      m <- simpleMessage(message = conditionMessage(m), call = call)
-      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 3L)) {
-        loggit_internal(log_lvl = "INFO", log_msg = conditionMessage(m), log_call = conditionCall(m), echo = echo)
-      }
-      # If signalCondition was used there would be no output to the console
-      base::message(m)
-    })
+    simpleMessage(.makeMessage(..., domain = domain, appendLF = appendLF), call = sys.call())
   }
+  if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 3L)) {
+    call_options <- get_call_options()
+    if (is_condition) call_options[["full_stack"]] <- FALSE
+    loggit_internal(
+      log_lvl = "INFO", log_msg = conditionMessage(condition), log_call = conditionCall(condition),
+      echo = echo, call_options = call_options
+    )
+  }
+  base::message(condition)
 }
 
 
@@ -77,38 +59,45 @@ message <- function(..., domain = NULL, appendLF = TRUE, .loggit = NA, echo = ge
 #' @export
 warning <- function(..., call. = TRUE, immediate. = FALSE, noBreaks. = FALSE,
                     domain = NULL, .loggit = NA, echo = get_echo()) {
-  # If the input is a condition, the base function does not allow additional input
-  # If the input is not a condition, the call of the warning must be set manually
-  # to avoid loggit2::warning being displayed as a call
-  is_condition <- (...length() == 1L && inherits(..1, "condition"))
-  call <- if (call.) find_call()
-
-  if (is_condition) {
-    tryCatch({
-      base::warning(..1)
-    }, warning = function(w) {
-      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 2L)) {
-        call_options <- get_call_options()
-        call_options[["full_stack"]] <- FALSE
-        loggit_internal(
-          log_lvl = "WARN", log_msg = conditionMessage(w), log_call = conditionCall(w),
-          echo = echo, call_options = call_options
-        )
-      }
-      # If signalCondition was used there would be no output to the console
-      base::warning(w)
-    })
+  is_condition <- ...length() == 1L && inherits(..1, "condition")
+  condition <- if (is_condition) {
+    ..1
   } else {
-    tryCatch({
-      base::warning(..., call. = FALSE, immediate. = immediate., noBreaks. = noBreaks., domain = domain)
-    }, warning = function(w) {
-      w <- simpleWarning(message = conditionMessage(w), call = call)
-      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 2L)) {
-        loggit_internal(log_lvl = "WARN", log_msg = conditionMessage(w), log_call = conditionCall(w), echo = echo)
+    call <- if (call.) find_call()
+    simpleWarning(.makeMessage(..., domain = domain), call = call)
+  }
+  if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 2L)) {
+    call_options <- get_call_options()
+    if (is_condition) call_options[["full_stack"]] <- FALSE
+    loggit_internal(
+      log_lvl = "WARN", log_msg = conditionMessage(condition), log_call = conditionCall(condition),
+      echo = echo, call_options = call_options
+    )
+  }
+  if (is_condition) {
+    # Base R reports ignored display arguments when a condition is supplied.
+    if (!missing(call.) || !missing(immediate.) || !missing(noBreaks.) || !missing(domain)) {
+      return(base::warning(condition, call. = call.))
+    }
+    return(base::warning(condition))
+  }
+
+  text <- conditionMessage(condition)
+  # The condition form of base::warning() ignores both display options. Only
+  # the text form supports noBreaks. and a promoted warning has no line to wrap.
+  # Base R coerces the first value and treats only FALSE as disabled.
+  if (!isFALSE(as.logical(noBreaks.)[1L]) && getOption("warn") < 2L) {
+    # Signal the original call while Base R's display options are active.
+    # Muffle the outer warning so only the warning with the caller's call escapes.
+    withCallingHandlers(
+      base::warning(text, call. = FALSE, immediate. = immediate., noBreaks. = TRUE, domain = NA),
+      warning = function(w) {
+        base::warning(condition)
+        invokeRestart("muffleWarning")
       }
-      # If signalCondition was used there would be no output to the console
-      base::warning(w)
-    })
+    )
+  } else {
+    invisible(.Call(c_signal_warning, text, conditionCall(condition), immediate.))
   }
 }
 
@@ -133,38 +122,23 @@ warning <- function(..., call. = TRUE, immediate. = FALSE, noBreaks. = FALSE,
 #'
 #' @export
 stop <- function(..., call. = TRUE, domain = NULL, .loggit = NA, echo = get_echo()) {
-  # If the input is a condition, the base function does not allow additional input
-  # If the input is not a condition, the call of the error must be set manually
-  # to avoid loggit2::stop being displayed as a call
-  is_condition <- (...length() == 1L && inherits(..1, "condition"))
-  call <- if (call.) find_call()
-
-  if (is_condition) {
-    tryCatch({
-      base::stop(..1)
-    }, error = function(e) {
-      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
-        call_options <- get_call_options()
-        call_options[["full_stack"]] <- FALSE
-        loggit_internal(
-          log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e),
-          echo = echo, call_options = call_options
-        )
-      }
-      base::stop(e)
-    })
+  is_condition <- ...length() == 1L && inherits(..1, "condition")
+  error <- if (is_condition) {
+    ..1
   } else {
-    error <- tryCatch({
-      base::stop(..., call. = FALSE, domain = domain)
-    }, error = function(e) {
-      e <- simpleError(message = conditionMessage(e), call = call)
-      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
-        loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e), echo = echo)
-      }
-      e
-    })
-    .Call(c_throw_error, conditionMessage(error), conditionCall(error))
+    call <- if (call.) find_call()
+    simpleError(.makeMessage(..., domain = domain), call = call)
   }
+  if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
+    call_options <- get_call_options()
+    if (is_condition) call_options[["full_stack"]] <- FALSE
+    loggit_internal(
+      log_lvl = "ERROR", log_msg = conditionMessage(error), log_call = conditionCall(error),
+      echo = echo, call_options = call_options
+    )
+  }
+  if (is_condition) base::stop(error)
+  .Call(c_throw_error, conditionMessage(error), conditionCall(error))
 }
 
 

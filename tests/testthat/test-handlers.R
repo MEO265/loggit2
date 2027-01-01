@@ -188,6 +188,113 @@ run_handler_script <- function(lines) {
   ))
 }
 
+test_that("warning respects immediate. for the current warning and leaves subsequent warnings alone", {
+  script <- c(
+    "options(warn = 0L)",
+    "f <- function() {",
+    "  warn('first', immediate. = TRUE)",
+    "  cat('after first\\n', file = stderr())",
+    "  invisible(as.numeric('invalid'))",
+    "  warn('second', immediate. = FALSE, call. = FALSE)",
+    "  cat('after second\\n', file = stderr())",
+    "}",
+    "f()"
+  )
+  expected <- run_handler_script(c("warn <- base::warning", script))
+  actual <- run_handler_script(c("warn <- loggit2::warning", script))
+  expect_null(attr(expected, "status"))
+  expect_identical(actual, expected)
+})
+
+test_that("warning matches base R for every combination of warn, immediate. and noBreaks.", {
+  script <- c(
+    "f <- function(immediate, breaks) {",
+    "  warning(strrep('word ', 25L), immediate. = immediate, noBreaks. = breaks)",
+    "}",
+    "run <- function(level) {",
+    "  options(warn = level)",
+    "  for (immediate in c(FALSE, TRUE)) {",
+    "    for (breaks in c(FALSE, TRUE)) {",
+    "      cat(level, immediate, breaks, '\\n', file = stderr())",
+    "      result <- tryCatch(withVisible(f(immediate, breaks)), error = identity)",
+    "      if (inherits(result, 'error')) print(result) else print(result$visible)",
+    "    }",
+    "  }",
+    "}",
+    sprintf("run(%dL)", -1:2)
+  )
+  expected <- run_handler_script(c("warning <- base::warning", script))
+  actual <- run_handler_script(c("warning <- loggit2::warning", script))
+  expect_null(attr(expected, "status"))
+  expect_identical(actual, expected)
+})
+
+test_that("warning respects noBreaks. with and without a call", {
+  script <- c(
+    "options(warn = 1L)",
+    "f <- function() {",
+    "  text <- strrep('word ', 25L)",
+    "  warn(text, noBreaks. = TRUE)",
+    "  warn(text, noBreaks. = FALSE)",
+    "  warn(text, noBreaks. = TRUE, call. = FALSE)",
+    "  warn(text, noBreaks. = FALSE, call. = FALSE)",
+    "  warn(text, noBreaks. = 1L)",
+    "  warn(text, noBreaks. = NA)",
+    "  warn(text, noBreaks. = 0L)",
+    "  options(warn = -1L)",
+    "  warn('immediate', immediate. = NA)",
+    "  warn('ignored', immediate. = 0L)",
+    "}",
+    "f()"
+  )
+  expected <- run_handler_script(c("warn <- base::warning", script))
+  actual <- run_handler_script(c("warn <- loggit2::warning", script))
+  expect_null(attr(expected, "status"))
+  expect_identical(actual, expected)
+})
+
+test_that("warnings promoted to errors retain the base R call and traceback", {
+  script <- c("options(warn = 2L)", "f <- function() g()", "g <- function() warning('failed %s')", "f()")
+  expected <- run_handler_script(c("warning <- base::warning", script))
+  actual <- run_handler_script(c("warning <- loggit2::warning", script))
+  expect_identical(attr(expected, "status"), 1L)
+  expect_identical(actual, expected)
+})
+
+test_that("warning evaluates its arguments once and returns the base R value invisibly", {
+  run <- function(handler) {
+    state <- new.env(parent = emptyenv())
+    state$count <- 0L
+    value <- function(x) {
+      state$count <- state$count + 1L
+      x
+    }
+    result <- withCallingHandlers(
+      withVisible(handler(value("test "), value(42L), call. = value(TRUE), immediate. = value(TRUE),
+                          noBreaks. = value(TRUE), domain = value(NA))),
+      warning = function(w) invokeRestart("muffleWarning")
+    )
+    list(result = result, count = state$count)
+  }
+  old <- set_echo(FALSE, confirm = FALSE)
+  on.exit(set_echo(old, confirm = FALSE))
+  expect_identical(run(warning), run(base::warning))
+})
+
+test_that("warning forwards condition objects intact and ignores display options as in base R", {
+  condition <- warningCondition("original", class = "custom_warning", code = 42L, call = quote(f()))
+  run <- function(handler) {
+    output <- capture.output({
+      result <- tryCatch(handler(condition, call. = FALSE, immediate. = TRUE, noBreaks. = TRUE, domain = NA),
+                         warning = identity)
+    }, type = "message")
+    list(condition = result, output = output)
+  }
+  old <- set_echo(FALSE, confirm = FALSE)
+  on.exit(set_echo(old, confirm = FALSE))
+  expect_identical(run(warning), run(base::warning))
+})
+
 test_that("uncaught errors terminate a script without an extra wrapper in the traceback", {
   expressions <- c(
     "stop('failed %s')", "stopifnot(FALSE)",
@@ -261,4 +368,103 @@ test_that("a connection error without a preceding warning still produces a diagn
   connection <- textConnection("data", open = "r")
   on.exit(close(connection))
   expect_warning(write_ndjson(list(msg = "entry"), connection, echo = FALSE), "Unable to write")
+})
+
+test_that("nested messages and warnings complete the outer argument exactly once", {
+  path <- tempfile()
+  old <- set_logfile(path, confirm = FALSE)
+  on.exit({
+    set_logfile(old, confirm = FALSE, create = FALSE)
+    unlink(path)
+  })
+  inner <- function() {
+    message("inner", echo = FALSE)
+    "done"
+  }
+  expect_identical_message(message("outer ", suppressMessages(inner()), echo = FALSE),
+                           base::message("outer ", "done"), ignore_call = TRUE)
+  expect_identical_warning(warning("outer ", suppressWarnings({ warning("inner", echo = FALSE); "done" }),
+                                   echo = FALSE), base::warning("outer ", "done"), ignore_call = TRUE)
+  state <- new.env(parent = emptyenv())
+  state$signalled <- character()
+  withCallingHandlers({
+    message("outer ", inner(), echo = FALSE)
+    warning("outer ", { warning("inner", echo = FALSE); "done" }, echo = FALSE)
+  }, message = function(m) {
+    state$signalled <- c(state$signalled, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }, warning = function(w) {
+    state$signalled <- c(state$signalled, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(state$signalled, c("inner\n", "outer done\n", "inner", "outer done"))
+  expect_identical(read_logs(path)$log_msg, rep(state$signalled, 2L))
+})
+
+test_that("a base R condition in an argument does not become the outer log entry", {
+  path <- tempfile()
+  old <- set_logfile(path, confirm = FALSE)
+  on.exit({
+    set_logfile(old, confirm = FALSE, create = FALSE)
+    unlink(path)
+  })
+  value <- function() {
+    base::message("inner")
+    42L
+  }
+  suppressMessages(message("result: ", value(), appendLF = FALSE, echo = FALSE))
+  input <- "bad"
+  suppressWarnings(warning("result: ", as.numeric(input), echo = FALSE))
+  expect_identical(read_logs(path)$log_msg, c("result: 42", "result: NA"))
+})
+
+test_that("forwarding an error to message or warning logs the original condition once", {
+  path <- tempfile()
+  old <- set_logfile(path, confirm = FALSE)
+  on.exit({
+    set_logfile(old, confirm = FALSE, create = FALSE)
+    unlink(path)
+  })
+  error <- simpleError("forwarded", call = quote(f()))
+  expect_identical_error(message(error, echo = FALSE), base::message(error))
+  expect_identical_error(warning(error, echo = FALSE), base::warning(error))
+  result <- read_logs(path)
+  expect_identical(result$log_lvl, c("INFO", "WARN"))
+  expect_identical(result$log_msg, rep("forwarded", 2L))
+})
+
+test_that("handlers translate in the caller's domain and log the same text as base R", {
+  skip_if_not(capabilities("NLS"))
+  catalog <- normalizePath(testthat::test_path("testdata", "locale"), winslash = "/")
+  result <- tempfile()
+  on.exit(unlink(result))
+  # Isolate the language and domain binding from the rest of the test suite.
+  probe <- function(catalog, result) {
+    Sys.setenv(LANGUAGE = "de")
+    bindtextdomain("R-stats", catalog)
+    invoke <- function(handler, domain) handler("loggit2 translation test", domain = domain)
+    environment(invoke) <- asNamespace("stats")
+    capture <- function(package, domain) {
+      vapply(c("message", "warning", "stop"), function(name) {
+        handler <- getExportedValue(package, name)
+        tryCatch(invoke(handler, domain), message = conditionMessage, warning = conditionMessage,
+                 error = conditionMessage)
+      }, character(1L), USE.NAMES = FALSE)
+    }
+    domains <- list(NULL, "R-stats", NA)
+    expected <- unlist(lapply(domains, function(domain) capture("base", domain)))
+    actual <- unlist(lapply(domains, function(domain) capture("loggit2", domain)))
+    saveRDS(list(expected = expected, actual = actual, logged = read_logs()$log_msg), result)
+  }
+  output <- run_handler_script(c(
+    "probe <-", deparse(probe), sprintf("probe(%s, %s)", deparse(catalog), deparse(result))
+  ))
+  expect_null(attr(output, "status"), info = paste(output, collapse = "\n"))
+  values <- readRDS(result)
+  expect_identical(values$expected[7L], "loggit2 translation test\n")
+  # C.UTF-8 can disable gettext even on builds with native language support.
+  skip_if(identical(values$expected[1L], values$expected[7L]), "Base R did not translate the test message.")
+  expect_identical(values$expected[1L], "Uebersetzungstest\n")
+  expect_identical(values$actual, values$expected)
+  expect_identical(values$logged, values$expected)
 })

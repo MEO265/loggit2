@@ -1,0 +1,7 @@
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "loggit2 translation test"
+msgstr "Uebersetzungstest"
