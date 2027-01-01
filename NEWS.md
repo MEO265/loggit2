@@ -1,6 +1,13 @@
 # loggit2 (development version)
 
+## Bugfixes
+* `stop()` and `stopifnot()` now terminate execution on uncaught errors, including in non-interactive scripts.
+
+## Minor Changes
 * Made minor adjustments to improve code style.
+
+## Internals
+* Ordinary errors use R's native `Rf_errorcall()` to preserve the originating call without adding an R wrapper to the traceback.
 
 # loggit2 2.4.0
 

@@ -154,15 +154,16 @@ stop <- function(..., call. = TRUE, domain = NULL, .loggit = NA, echo = get_echo
       base::stop(e)
     })
   } else {
-    tryCatch({
+    error <- tryCatch({
       base::stop(..., call. = FALSE, domain = domain)
     }, error = function(e) {
       e <- simpleError(message = conditionMessage(e), call = call)
       if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
         loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e), echo = echo)
       }
-      signalCondition(e)
+      e
     })
+    .Call(c_throw_error, conditionMessage(error), conditionCall(error))
   }
 }
 
@@ -206,13 +207,15 @@ stopifnot <- function(..., exprs, exprObject, local, .loggit = NA, echo = get_ec
   call_args <- as.list(match.call()[-1L])
   if (!is.null(names(call_args))) call_args <- call_args[!names(call_args) %in% c("echo", ".loggit")]
   stop_call <- as.call(c(quote(base::stopifnot), call_args))
-  tryCatch({
+  error <- tryCatch({
     eval.parent(stop_call, 1L)
   }, error = function(e) {
     cond <- simpleError(message = conditionMessage(e), call = call)
     if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
       loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(cond), log_call = conditionCall(cond), echo = echo)
     }
-    signalCondition(cond = cond)
+    cond
   })
+  if (!is.null(error)) .Call(c_throw_error, conditionMessage(error), conditionCall(error))
+  invisible(NULL)
 }

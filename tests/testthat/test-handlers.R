@@ -170,3 +170,35 @@ cleanup()
 test_that("split_ndjson error", {
   expect_error(split_ndjson(3L), "Input must be a character vector.")
 })
+
+run_handler_script <- function(lines) {
+  script <- tempfile(fileext = ".R")
+  on.exit(unlink(script))
+  source_dir <- normalizePath(testthat::test_path("../.."), winslash = "/")
+  # covr runs tests inside an installed package that also has a DESCRIPTION.
+  # Only load from source when the native sources are present.
+  load_package <- if (file.exists(file.path(source_dir, "src", "register.cpp"))) {
+    sprintf("pkgload::load_all(%s, quiet = TRUE, recompile = FALSE)", deparse(source_dir))
+  } else {
+    sprintf("library(loggit2, lib.loc = %s)", deparse(dirname(find.package("loggit2"))))
+  }
+  writeLines(c(load_package, "set_echo(FALSE, confirm = FALSE)", lines), script)
+  suppressWarnings(system2(
+    file.path(R.home("bin"), "Rscript"), c("--vanilla", shQuote(script)), stdout = TRUE, stderr = TRUE
+  ))
+}
+
+test_that("uncaught errors terminate a script without an extra wrapper in the traceback", {
+  expressions <- c(
+    "stop('failed %s')", "stopifnot(FALSE)",
+    "stop('failed %s', .loggit = FALSE)", "stopifnot(FALSE, .loggit = FALSE)"
+  )
+  for (expr in expressions) {
+    output <- run_handler_script(c("f <- function() g()", paste0("g <- function() ", expr), "f()", "cat('continued')"))
+    expect_identical(attr(output, "status"), 1L)
+    expect_false(any(grepl("continued", output, fixed = TRUE)))
+    expect_true(any(grepl("g()", output, fixed = TRUE)))
+    if (startsWith(expr, "stop(")) expect_true(any(grepl("failed %s", output, fixed = TRUE)))
+    expect_false(any(grepl("<Anonymous>", output, fixed = TRUE)))
+  }
+})
