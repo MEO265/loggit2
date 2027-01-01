@@ -468,3 +468,88 @@ test_that("handlers translate in the caller's domain and log the same text as ba
   expect_identical(values$actual, values$expected)
   expect_identical(values$logged, values$expected)
 })
+
+test_that("stopifnot preserves the condition raised by an argument", {
+  path <- tempfile()
+  old <- set_logfile(path, confirm = FALSE)
+  opts <- set_call_options(log_call = TRUE, confirm = FALSE)
+  on.exit({
+    set_call_options(.arg_list = opts, confirm = FALSE)
+    set_logfile(old, confirm = FALSE, create = FALSE)
+    unlink(path)
+  })
+  error <- errorCondition("not found", status = 404L, class = "http_404", call = quote(fetch()))
+  fetch <- function() base::stop(error)
+  actual <- tryCatch(stopifnot(fetch(), echo = FALSE), http_404 = identity)
+  expect_identical(actual, error)
+  expect_identical_error(stopifnot(log("a"), echo = FALSE), base::stopifnot(log("a")))
+  expect_identical(read_logs(path)$log_call, c("fetch()", "log(\"a\")"))
+  expect_identical(tryCatch(stop(error, echo = FALSE), http_404 = identity), error)
+})
+
+test_that("long error messages follow the corresponding base R function", {
+  text <- strrep("x", 10000L)
+  expect_identical_error(stop(text, .loggit = FALSE), base::stop(text))
+  error <- simpleError(text)
+  expect_identical_error(stopifnot(base::stop(error), .loggit = FALSE), base::stopifnot(base::stop(error)))
+})
+
+test_that("the four handlers report the same calls as base R in nested functions", {
+  old <- set_echo(FALSE, confirm = FALSE)
+  on.exit({
+    set_echo(old, confirm = FALSE)
+    cleanup()
+  })
+  capture_call <- function(handler, value, ...) {
+    inner <- function(x) handler(x, ...)
+    outer <- function() inner(value)
+    condition <- tryCatch(outer(), message = identity, warning = identity, error = identity)
+    conditionCall(condition)
+  }
+  for (name in c("message", "warning", "stop", "stopifnot")) {
+    handler <- getExportedValue("loggit2", name)
+    original <- getExportedValue("base", name)
+    value <- if (name == "stopifnot") FALSE else "test"
+    expected <- capture_call(original, value)
+    expect_false(is.null(expected))
+    expect_identical(capture_call(handler, value), expected)
+    if (name %in% c("warning", "stop")) {
+      expect_identical(capture_call(handler, value, call. = FALSE), capture_call(original, value, call. = FALSE))
+    }
+  }
+})
+
+test_that("an error raised directly in an assertion reports the caller's expression", {
+  old <- set_echo(FALSE, confirm = FALSE)
+  on.exit({
+    set_echo(old, confirm = FALSE)
+    cleanup()
+  })
+  capture_call <- function(assert) {
+    fail_now <- base::stop
+    tryCatch(assert(fail_now("bad")), error = conditionCall)
+  }
+  expect_identical(capture_call(stopifnot), capture_call(base::stopifnot))
+})
+
+test_that("stopifnot evaluates assertions in order and stops at the first failure", {
+  path <- tempfile()
+  old <- set_logfile(path, confirm = FALSE)
+  on.exit({
+    set_logfile(old, confirm = FALSE, create = FALSE)
+    unlink(path)
+  })
+  state <- new.env(parent = emptyenv())
+  state$evaluated <- integer()
+  check <- function(n) {
+    state$evaluated <- c(state$evaluated, n)
+    n < 2L
+  }
+  expect_identical_error(
+    stopifnot(check(1L), second = check(2L), check(3L), echo = FALSE),
+    base::stopifnot(TRUE, second = FALSE, TRUE)
+  )
+  expect_identical(state$evaluated, c(1L, 2L))
+  expect_identical(read_logs(path)$log_msg, "second")
+  expect_identical(read_logs(path)$log_lvl, "ERROR")
+})

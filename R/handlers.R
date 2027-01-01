@@ -174,8 +174,6 @@ stop <- function(..., call. = TRUE, domain = NULL, .loggit = NA, echo = get_echo
 #'
 #' @export
 stopifnot <- function(..., exprs, exprObject, local, .loggit = NA, echo = get_echo()) {
-  # Since no calling function can be detected within tryCatch from base::stopifnot
-  call <- if (p <- sys.parent(1L)) sys.call(p)
   # Required to avoid early (and simultaneous) evaluation of the arguments.
   # Also handles the case of 'missing' at the same time.
   call_args <- as.list(match.call()[-1L])
@@ -183,13 +181,19 @@ stopifnot <- function(..., exprs, exprObject, local, .loggit = NA, echo = get_ec
   stop_call <- as.call(c(quote(base::stopifnot), call_args))
   error <- tryCatch({
     eval.parent(stop_call, 1L)
-  }, error = function(e) {
-    cond <- simpleError(message = conditionMessage(e), call = call)
-    if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
-      loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(cond), log_call = conditionCall(cond), echo = echo)
-    }
-    cond
-  })
-  if (!is.null(error)) .Call(c_throw_error, conditionMessage(error), conditionCall(error))
-  invisible(NULL)
+    return(invisible(NULL))
+  }, error = identity)
+  # A directly failing argument can report the evaluation call we built above.
+  # Restore the caller's expression while retaining calls from deeper functions.
+  if (identical(conditionCall(error), stop_call)) error[["call"]] <- sys.call()
+  if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
+    loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(error), log_call = conditionCall(error), echo = echo)
+  }
+  # Rf_errorcall only carries a message and a call. Preserve richer errors intact.
+  if (!identical(class(error), c("simpleError", "error", "condition")) ||
+        !identical(names(error), c("message", "call")) ||
+        nchar(conditionMessage(error), type = "bytes") >= 8190L) {
+    base::stop(error)
+  }
+  .Call(c_throw_error, conditionMessage(error), conditionCall(error))
 }
