@@ -16,6 +16,7 @@
 * `warning()` honors `immediate.` and `noBreaks.` and preserves the caller's traceback when promoted to an error.
 * `message()`, `warning()` and `stop()` use the caller's translation domain by default, including in the log.
 * Errors raised by `stopifnot()` arguments retain their original classes, fields and calls for logging and error handlers.
+* `with_loggit()` skips file access at level `NONE` and safely cleans up its original file after a directory change or deletion.
 
 ## Minor Changes
 * Made minor adjustments to improve code style.

@@ -77,3 +77,69 @@ test_that("Combination of tryCatch and with_loggit", {
   )
 })
 cleanup()
+
+test_that("NONE evaluates the expression without touching the log file", {
+  path <- file.path(tempfile(), "log")
+  result <- withVisible(with_loggit(invisible(42L), logfile = path, log_level = "NONE"))
+  expect_identical(result, list(value = 42L, visible = FALSE))
+  expect_false(file.exists(path))
+  expect_identical_error(with_loggit(base::stop("original"), logfile = path, log_level = "NONE"),
+                         base::stop("original"), ignore_call = TRUE)
+})
+
+test_that("cleanup uses the original path after a working directory change", {
+  root <- tempfile()
+  dir.create(root)
+  other <- file.path(root, "other")
+  dir.create(other)
+  old <- setwd(root)
+  on.exit({
+    setwd(old)
+    unlink(root, recursive = TRUE)
+  })
+  file.create(file.path(other, "app.log"))
+  result <- with_loggit({
+    setwd(other)
+    42L
+  }, logfile = "app.log")
+  expect_identical(result, 42L)
+  expect_false(file.exists(file.path(root, "app.log")))
+  expect_true(file.exists(file.path(other, "app.log")))
+})
+
+test_that("a removed log does not mask a result or an error", {
+  path <- tempfile()
+  on.exit(unlink(path))
+  remove_log <- function() {
+    if (.Platform$OS.type == "windows") {
+      # Windows requires the connection to be closed before unlinking the file.
+      connections <- showConnections()
+      id <- which(connections[, "description"] == path)
+      close(getConnection(as.integer(rownames(connections)[id])))
+    }
+    unlink(path)
+  }
+  expect_identical(with_loggit({ remove_log(); 42L }, logfile = path), 42L)
+  expect_error(
+    suppressWarnings(with_loggit({ remove_log(); base::stop("original") }, logfile = path, echo = FALSE)),
+    "original"
+  )
+  expect_false(file.exists(path))
+})
+
+test_that("a scope without eligible conditions removes only an empty file it created", {
+  path <- tempfile()
+  on.exit(unlink(path))
+  run <- function() {
+    with_loggit({
+      suppressMessages(base::message("below threshold"))
+      invisible(42L)
+    }, logfile = path, log_level = "ERROR", echo = FALSE)
+  }
+  expect_identical(withVisible(run()), list(value = 42L, visible = FALSE))
+  expect_false(file.exists(path))
+  file.create(path)
+  expect_identical(withVisible(run()), list(value = 42L, visible = FALSE))
+  expect_true(file.exists(path))
+  expect_identical(readLines(path), character())
+})

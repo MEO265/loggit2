@@ -4,7 +4,7 @@
 #' This is particularly useful for code that cannot be customized, e.g. from third-party packages.
 #'
 #' @param exp An `expression` to evaluate.
-#' @param log_level The log level to use.
+#' @param log_level The log level to use. At `"NONE"`, the expression runs without opening a log file.
 #' @inheritParams loggit
 #'
 #' @details If `loggit2` handlers are already used in the expression, this can lead to conditions being logged
@@ -31,6 +31,7 @@
 #' @export
 with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_level = get_log_level()) {
   log_level <- convert_lvl_input(log_level)
+  if (log_level == 0L) return(exp)
   log_error <- log_level >= 1L
   log_warn <- log_level >= 2L
   log_info <- log_level >= 3L
@@ -38,9 +39,10 @@ with_loggit <- function(exp, logfile = get_logfile(), echo = get_echo(), log_lev
   exists_on_start <- file.exists(logfile)
   log_con <- open_log_file(logfile, "a")
   if (is.null(log_con)) return(exp)
+  if (!exists_on_start) logfile <- normalizePath(logfile, winslash = "/", mustWork = FALSE)
   on.exit({
-    close(con = log_con)
-    if (!exists_on_start && file.size(logfile) == 0L) file.remove(logfile) # nocov
+    if (tryCatch(isOpen(log_con), error = function(e) FALSE)) close(log_con)
+    if (!exists_on_start && isTRUE(file.size(logfile) == 0L)) file.remove(logfile)
   }, add = TRUE, after = FALSE)
 
 
