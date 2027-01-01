@@ -6,17 +6,17 @@
 
 //' Convert a JSON string
 //'
-//' Split a JSON strings into keys and values.
+//' Split one loggit2 record into keys and values.
 //'
-//' @param strSEXP A JSON string.
+//' @param line A single R character element containing a loggit2 record.
 //' @param missing A list to receive field names for missing value tokens.
 //' @param row The zero-based input line number.
 //'
 //' @return A list of two character vectors: `keys` and `values`.
 //'
 //' @keywords internal
-static SEXP split_json(SEXP strSEXP, SEXP missing, int row) {
-    const char* str = CHAR(STRING_ELT(strSEXP, 0));
+static SEXP split_json(SEXP line, SEXP missing, int row) {
+    const char* str = Rf_translateCharUTF8(line);
     std::vector<std::string> keys;
     std::vector<std::string> values;
     std::vector<bool> keysNA;
@@ -79,7 +79,7 @@ static SEXP split_json(SEXP strSEXP, SEXP missing, int row) {
             token = token.substr(1, token.size() - 2); // Remove quotes
         }
         values.push_back(token);
-        valuesNA.push_back(token == "null");
+        valuesNA.push_back(false);
     } else {
         values.push_back("");
         valuesNA.push_back(true);
@@ -90,10 +90,10 @@ static SEXP split_json(SEXP strSEXP, SEXP missing, int row) {
     SEXP valuesR = PROTECT(Rf_allocVector(STRSXP, values.size()));
 
     for (size_t j = 0; j < keys.size(); ++j) {
-        SET_STRING_ELT(keysR, j, keysNA[j] ? NA_STRING : Rf_mkChar(keys[j].c_str()));
+        SET_STRING_ELT(keysR, j, keysNA[j] ? NA_STRING : Rf_mkCharCE(keys[j].c_str(), CE_UTF8));
     }
     for (size_t j = 0; j < values.size(); ++j) {
-        SET_STRING_ELT(valuesR, j, valuesNA[j] ? NA_STRING : Rf_mkChar(values[j].c_str()));
+        SET_STRING_ELT(valuesR, j, valuesNA[j] ? NA_STRING : Rf_mkCharCE(values[j].c_str(), CE_UTF8));
     }
 
     SET_VECTOR_ELT(ans, 0, keysR);
@@ -137,10 +137,10 @@ extern "C" SEXP split_ndjson(SEXP strVecSEXP) {
     SEXP result = PROTECT(Rf_allocVector(VECSXP, n));
     SEXP missing = PROTECT(Rf_allocVector(VECSXP, n));
 
+    // The input vector keeps each string alive. Pass its CHARSXP directly
+    // instead of allocating and protecting a one-element vector per line.
     for (int i = 0; i < n; i++) {
-        SEXP strSEXP = PROTECT(Rf_mkString(CHAR(STRING_ELT(strVecSEXP, i))));
-        SET_VECTOR_ELT(result, i, split_json(strSEXP, missing, i));
-        UNPROTECT(1); // Remove protection for strSEXP after using it
+        SET_VECTOR_ELT(result, i, split_json(STRING_ELT(strVecSEXP, i), missing, i));
     }
 
     Rf_setAttrib(result, Rf_install("missing_fields"), missing);

@@ -8,6 +8,7 @@ extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"c_split_ndjson", (DL_FUNC) &split_ndjson, 1},
     {"c_throw_error", (DL_FUNC) &throw_error, 2},
+    {"c_transform_strings", (DL_FUNC) &transform_strings, 2},
     {NULL, NULL, 0}
 };
 }

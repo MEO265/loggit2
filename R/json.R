@@ -1,65 +1,35 @@
-sanitizer_map <- list(
-  "\\" = "\\\\",
-  '"' = '\\\"',
-  "\r" = "\\r",
-  "\n" = "\\n"
-)
-
-
 #' Sanitization for ndJSON.
 #'
-#' *Sanitizer* and *unsanitizer* are needed because the `ndjson` format requires that each line be a valid JSON object,
-#' thus special characters must be escaped. The functions worke in such a way that the concatenation
-#' `unsanitizer(sanitizer())` corresponds to the identity function.
+#' Escape strings for loggit2's UTF-8 NDJSON format or reverse the escaping.
+#' Quotes, backslashes and control characters are escaped in one pass.
 #'
 #' @param string A character vector.
-#'
 #' @return A character vector.
-#'
-#' @details
-#' The default sanatizer and unsanatizer are based on the following mapping:
-#'
-#'  | Character | Replacement |
-#'  |:--------- | :-----------|
-#'  | `\`       | `\\`        |
-#'  | `"`       | `\"`        |
-#'  | `\r`      | `\\r`       |
-#'  | `\n`      | `\\n`       |
-#'
 #' @name sanitizers
-#'
-#' @examples
-#' \dontrun{
-#'   default_ndjson_sanitizer('This is \n an "example"')
-#'   default_ndjson_unsanitizer('This is \\n an \\"example\\"')
-#' }
-#'
 #' @keywords internal
 NULL
 
-
 #' @rdname sanitizers
 default_ndjson_sanitizer <- function(string) {
-  for (k in names(sanitizer_map)) {
-    string <- gsub(pattern = k, replacement = sanitizer_map[[k]], string, fixed = TRUE)
+  string <- enc2utf8(string)
+  # enc2utf8() can leave malformed bytes in strings marked as UTF-8.
+  # Mark those bytes before writing so one bad field cannot invalidate the file.
+  invalid <- !validUTF8(string) | Encoding(string) == "bytes"
+  if (any(invalid)) {
+    string[invalid] <- iconv(string[invalid], from = "UTF-8", to = "UTF-8", sub = "byte")
   }
-
-  string
+  .Call(c_transform_strings, string, TRUE)
 }
 
 #' @rdname sanitizers
 default_ndjson_unsanitizer <- function(string) {
-  for (k in rev(names(sanitizer_map))) {
-    string <- gsub(pattern = sanitizer_map[[k]], replacement = k, string, fixed = TRUE)
-  }
-
-  string
+  .Call(c_transform_strings, enc2utf8(string), FALSE)
 }
 
 
 #' Write ndJSON-formatted log file
 #'
-#' @param log_df A `data.frame`. Entries are converted to `ndjson`, with the columns as the fields.
+#' @param log_df A `data.frame` with one record per row, or a named list of scalar fields for one record.
 #' @param logfile A `connection`, or a character string naming the file to write to.
 #' @param echo Should the log entry (json) be echoed to `stdout` as well?
 #' @param overwrite Overwrite previous log file?
@@ -71,20 +41,18 @@ write_ndjson <- function(log_df, logfile = get_logfile(), echo = get_echo(), ove
 
   # logdata will be built into a character vector where each element is a valid
   # JSON object, constructed from each row of the log data frame.
-  logdata <- character(nrow(log_df))
+  # A single condition already supplies a named list of scalar fields.
+  logdata <- character(if (is.data.frame(log_df)) nrow(log_df) else 1L)
+  columns <- lapply(log_df, function(field) {
+    if (is.character(field)) return(default_ndjson_sanitizer(field))
+    text <- as.character(field)
+    # Class methods can produce arbitrary text, such as a factor label.
+    if (is.object(field)) default_ndjson_sanitizer(text) else text
+  })
+  row_names <- paste0("\"", default_ndjson_sanitizer(names(log_df)), "\"")
 
-  colnames(log_df) <- default_ndjson_sanitizer(colnames(log_df))
-
-  log_df <- as.data.frame(
-    lapply(log_df, function(x) default_ndjson_sanitizer(as.character(x))),
-    check.names = FALSE, fix.empty.names = FALSE, stringsAsFactors = FALSE
-  )
-
-  row_names <- paste0("\"", colnames(log_df), "\"")
-
-  for (row in seq_len(nrow(log_df))) {
-
-    row_data <- as.character(log_df[row,])
+  for (row in seq_along(logdata)) {
+    row_data <- vapply(columns, `[[`, character(1L), row, USE.NAMES = FALSE)
 
     na_entries <- is.na(row_data)
     row_data[!na_entries] <- paste0("\"", row_data[!na_entries], "\"")
@@ -95,7 +63,11 @@ write_ndjson <- function(log_df, logfile = get_logfile(), echo = get_echo(), ove
 
   # Cat out if echo is on, and write to log file
   if (echo) cat(logdata, sep = "\n")
-  write(logdata, file = logfile, append = !overwrite)
+  if (!inherits(logfile, "connection")) {
+    logfile <- file(logfile, open = if (overwrite) "w" else "a")
+    on.exit(close(logfile))
+  }
+  writeLines(logdata, logfile, useBytes = TRUE)
 }
 
 #' Read ndJSON-formatted log file
@@ -110,7 +82,17 @@ write_ndjson <- function(log_df, logfile = get_logfile(), echo = get_echo(), ove
 read_ndjson <- function(logfile, unsanitize = TRUE, last_first = FALSE) {
 
   # Read in lines of log data
-  logdata <- readLines(logfile)
+  logdata <- readLines(logfile, encoding = "UTF-8")
+  # Older loggit2 files may contain native bytes, and interrupted writes can split a UTF-8 sequence.
+  # Decoding the entire line in the current locale could corrupt valid UTF-8 alongside the bad bytes.
+  invalid <- !validUTF8(logdata)
+  if (any(invalid)) {
+    logdata[invalid] <- iconv(logdata[invalid], from = "UTF-8", to = "UTF-8", sub = "byte")
+    base::warning(
+      "Replaced invalid UTF-8 bytes in log file at line(s) ", toString(which(invalid)), ".",
+      call. = FALSE
+    )
+  }
 
   log_kvs <- split_ndjson(logdata)
 
@@ -121,7 +103,7 @@ read_ndjson <- function(logfile, unsanitize = TRUE, last_first = FALSE) {
   log_df <- rep(list(rep(NA_character_, rowcount)), length(all_keys))
   names(log_df) <- all_keys
   for (lognum in seq_len(rowcount)) {
-    lognum_df <- ifelse(last_first, yes = rowcount - lognum + 1L, no = lognum)
+    lognum_df <- if (last_first) rowcount - lognum + 1L else lognum
     row <- log_kvs[[lognum_df]]
     keys <- row[["keys"]]
     values <- row[["values"]]
@@ -130,7 +112,7 @@ read_ndjson <- function(logfile, unsanitize = TRUE, last_first = FALSE) {
     }
   }
 
-  if (unsanitize) {
+  if (unsanitize && length(log_df) > 0L) {
     names(log_df) <- default_ndjson_unsanitizer(names(log_df))
     log_df <- lapply(log_df, default_ndjson_unsanitizer)
   }

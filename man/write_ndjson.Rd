@@ -12,7 +12,7 @@ write_ndjson(
 )
 }
 \arguments{
-\item{log_df}{A \code{data.frame}. Entries are converted to \code{ndjson}, with the columns as the fields.}
+\item{log_df}{A \code{data.frame} with one record per row, or a named list of scalar fields for one record.}
 
 \item{logfile}{A \code{connection}, or a character string naming the file to write to.}
 

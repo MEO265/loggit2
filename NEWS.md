@@ -4,6 +4,12 @@
 * `stop()` and `stopifnot()` now terminate execution on uncaught errors, including in non-interactive scripts.
 * The NDJSON reader now handles empty lines, whitespace and missing tokens without accessing memory out of bounds.
   `read_logs()` warns with the line and field name when a missing value token is read as `NA`.
+* `read_logs()` now preserves Windows paths such as `C:\new\report.txt`. Previously, it could turn
+  `\n` and `\r` in a path into a line feed and a carriage return. It also preserves the text `"null"`
+  in the last field, which previously read back as `NA`.
+* The NDJSON writer now escapes all control characters and writes UTF-8.
+* Invalid UTF-8 bytes are replaced with hexadecimal markers independently of the system encoding.
+  `read_logs()` warns with the affected line numbers.
 
 ## Minor Changes
 * Made minor adjustments to improve code style.
