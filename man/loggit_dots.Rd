@@ -11,8 +11,8 @@ loggit_dots(log_lvl, log_msg, ..., echo, logfile = get_logfile())
 
 \item{log_msg}{Log message. A atomic vector of length one (usually \code{character}). Will be coerced to \code{character}.}
 
-\item{...}{Named arguments, each a atomic vector of length one, you wish to log. Will be coerced to \code{character}.
-The names of the arguments are treated as column names in the log.}
+\item{...}{Custom fields with unique names. Each atomic value of length one is converted to \code{character}.
+A \code{NULL} field is stored as JSON \code{null} and read back as \code{NA}.}
 
 \item{echo}{Should the log entry (json) be echoed to \code{stdout} as well?}
 

@@ -8,8 +8,8 @@ NULL
 #' @param log_lvl Log level. A atomic vector of length one (usually `character`). Will be coerced to `character`.
 #' @param log_msg Log message. A atomic vector of length one (usually `character`). Will be coerced to `character`.
 #' @param logfile Path of log file to write to.
-#' @param ... Named arguments, each a atomic vector of length one, you wish to log. Will be coerced to `character`.
-#'   The names of the arguments are treated as column names in the log.
+#' @param ... Custom fields with unique names. Each atomic value of length one is converted to `character`.
+#'   A `NULL` field is stored as JSON `null` and read back as `NA`.
 #' @param custom_log_lvl Allow log levels other than "DEBUG", "INFO", "WARN", and "ERROR"?
 #' @param ignore_log_level Ignore the log level set by `set_log_level()`?
 #' @inheritParams write_ndjson
@@ -109,10 +109,12 @@ loggit_dots <- function(log_lvl, log_msg, ..., echo, logfile = get_logfile()) {
   if (is.null(field_names) || anyNA(field_names) || !all(nzchar(field_names))) {
     base::stop("All custom log fields should be named.")
   }
+  if (anyDuplicated(field_names)) base::stop("Custom log field names must be unique.")
   if (any(c("timestamp", "log_call") %in% field_names)) {
     base::warning("The 'timestamp' and 'log_call' fields are reserved and will be ignored.")
     dots <- dots[!field_names %in% c("timestamp", "log_call")]
   }
+  dots[vapply(dots, is.null, logical(1L))] <- NA_character_
   if (any(lengths(dots) > 1L)) {
     base::warning("Each custom log field should be of length one, or else your logs will be multiplied!")
   }
