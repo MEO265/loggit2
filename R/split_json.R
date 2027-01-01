@@ -12,5 +12,14 @@
 #' }
 #' @keywords internal
 split_ndjson <- function(x) {
-  .Call(c_split_ndjson, x)
+  records <- .Call(c_split_ndjson, x)
+  missing <- attr(records, "missing_fields")
+  attr(records, "missing_fields") <- NULL
+  lines <- which(lengths(missing) > 0L)
+  if (length(lines)) {
+    fields <- unlist(missing, use.names = FALSE)
+    locations <- sprintf("line %d, field '%s'", rep(lines, lengths(missing)[lines]), fields)
+    base::warning("Missing JSON value replaced with NA at ", toString(locations), ".", call. = FALSE)
+  }
+  records
 }

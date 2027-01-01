@@ -2,6 +2,8 @@
 
 ## Bugfixes
 * `stop()` and `stopifnot()` now terminate execution on uncaught errors, including in non-interactive scripts.
+* The NDJSON reader now handles empty lines, whitespace and missing tokens without accessing memory out of bounds.
+  `read_logs()` warns with the line and field name when a missing value token is read as `NA`.
 
 ## Minor Changes
 * Made minor adjustments to improve code style.
