@@ -11,7 +11,6 @@ knitr::opts_chunk$set(
   comment = "#>"
 )
 old <- options(width = 150)
-old_echo <- loggit2::set_echo(echo = FALSE, confirm = FALSE)
 ```
 
 Easy-to-use, dependencyless Logger for R
@@ -98,5 +97,4 @@ Acknowledgments
 This package is based on the ["loggit" package by Ryan Price](https://github.com/ryapric/loggit), specifically version 2.1.1.
 ```{r, include = FALSE}
 options(old)
-loggit2::set_echo(old_echo, confirm = FALSE)
 ```

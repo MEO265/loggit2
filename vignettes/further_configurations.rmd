@@ -14,7 +14,6 @@ knitr::opts_chunk$set( #nolint
   comment = "#>"
 )
 old <- options(width = 200L)
-vignette_echo <- loggit2::set_echo(echo = FALSE, confirm = FALSE)
 ```
 
 
@@ -99,9 +98,9 @@ loggit2::set_log_level(old_log_lvl)
 
 ### Echo
 Whether log messages should also be output to `stdout` can be controlled via the environment variable
-`ECHO_LOGGIT2` or the function `set_echo()`.[^2] The logging functions and logging-enabled counterparts to
-base R's condition functions also allow direct control via the `echo` argument. Local function arguments take
-precedence over the session-wide setting.
+`ECHO_LOGGIT2` or the function `set_echo()`. Echo is off by default. The logging functions and logging-enabled
+counterparts to base R's condition functions also allow direct control via the `echo` argument. Local function
+arguments take precedence over the session-wide setting.
 
 ```{r}
 loggit2::message("The condition is displayed, but the log entry is not echoed.")
@@ -155,9 +154,6 @@ An alternative is to use `with_loggit()`. As mentioned above, the log file, log 
 
 [^1]: Note: "Session-wide" means that (unless locally configured otherwise) calls to `loggit2` functions in other packages will use the same settings. Consider this when using `loggit2` in a package that will be used elsewhere.
 
-[^2]: Echo is disabled for this vignette.
-
 ```{r, include = FALSE}
-loggit2::set_echo(vignette_echo, confirm = FALSE)
 options(old)
 ```

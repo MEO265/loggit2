@@ -74,11 +74,11 @@ loggit2::loggit("DEBUG", "This will log anything", you_want = 123)
 # Read log file into data frame to implement logic based on entries
 loggit2::read_logs()
 #>                  timestamp log_lvl                   log_msg you_want
-#> 1 2027-01-02T14:28:39+0100    INFO This is another message\n     <NA>
-#> 2 2027-01-02T14:28:39+0100    WARN   This is another warning     <NA>
-#> 3 2027-01-02T14:28:39+0100   ERROR     This is another error     <NA>
-#> 4 2027-01-02T14:28:39+0100   ERROR This is another condition     <NA>
-#> 5 2027-01-02T14:28:39+0100   DEBUG    This will log anything      123
+#> 1 2027-01-02T14:29:19+0100    INFO This is another message\n     <NA>
+#> 2 2027-01-02T14:29:19+0100    WARN   This is another warning     <NA>
+#> 3 2027-01-02T14:29:19+0100   ERROR     This is another error     <NA>
+#> 4 2027-01-02T14:29:19+0100   ERROR This is another condition     <NA>
+#> 5 2027-01-02T14:29:19+0100   DEBUG    This will log anything      123
 ```
 
 No further configurations are necessary for this: just throw nearly
