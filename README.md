@@ -10,66 +10,59 @@
 
 <!-- badges: end -->
 
-`loggit2` is an easy-to-use
-[`ndJSON`](https://github.com/ndjson/ndjson-spec) logging library for R,
-with *zero* external dependencies.
+`loggit2` is an easy-to-use R logging package, without external
+dependencies.
 
 Please see below for some quick examples, and read the
-[vignettes](https://cran.r-project.org/web/packages/loggit2/vignettes/)
-for more.
+[vignettes](https://r-loggit.org/articles) for more.
 
 ## Why use `loggit2`?
 
-`loggit2` takes a minimalistic but powerful approach to logging in R:
+`loggit2` is simple but powerful:
 
 - Easy integration, even into existing code
+- Logs immediately available as `data.frame` object,
+  [ndJSON](https://github.com/ndjson/ndjson-spec) and CSV file
+- Simple external logging (e.g., in containers) via ndJSON [echo to
+  stdout](https://r-loggit.org/reference/set_echo.html)
 - Flexible logs with automatic field creation
-- Logs immediately available as `data.frame` object, ndJSON and CSV file
-- Simple external logging (e.g., in containers) via ndJSON echo to
-  stdout
-- *Zero* external dependencies
-
-Additionally, the boilerplate to get going with `loggit2` is minimal at
-worst.
+- Zero external dependencies
 
 ## Usage
 
 `loggit2` provides, among other functions, a set of wrappings for base
 R’s `message()`, `warning()`, `stop()` and `stopifnot()` functions that
-maintain identical functionality, except the additional logging. Thus,
-it is sufficient to import the `loggit2` namespace, for example by using
-`library("loggit2")`, or by prefixing `loggit2::` at the desired
+maintain identical functionality, except the additional logging.
+
+Thus, it is sufficient to import the `loggit2` namespace, for example by
+using `library("loggit2")`, or by prefixing `loggit2::` at the desired
 locations.
 
 ``` r
 base::message("This is another message")
 #> This is another message
 loggit2::message("This is a message")
-#> {"timestamp": "2024-05-26T16:39:20+0200", "log_lvl": "INFO", "log_msg": "This is a message\n"}
 #> This is a message
 
 base::warning("This is another warning")
 #> Warning: This is another warning
 loggit2::warning("This is a warning")
-#> {"timestamp": "2024-05-26T16:39:20+0200", "log_lvl": "WARN", "log_msg": "This is a warning"}
 #> Warning: This is a warning
 
 base::stop("This is another error")
-#> Error in eval(expr, envir, enclos): This is another error
+#> Error:
+#> ! This is another error
 loggit2::stop("This is an error")
-#> {"timestamp": "2024-05-26T16:39:20+0200", "log_lvl": "ERROR", "log_msg": "This is an error"}
-#> Error in eval(expr, envir, enclos): This is an error
+#> Error:
+#> ! This is an error
 
 base::stopifnot("This is another condition" = FALSE)
-#> Error: This is another condition
+#> Error:
+#> ! This is another condition
 loggit2::stopifnot("This is another condition" = FALSE)
-#> {"timestamp": "2024-05-26T16:39:20+0200", "log_lvl": "ERROR", "log_msg": "This is another condition"}
-#> Error: This is another condition
+#> Error:
+#> ! This is another condition
 ```
-
-You can suppress the additional console output by using `echo = FALSE`
-and you won’t notice any difference to the base functions (except that
-the log will be filled in the background).
 
 You can also directly use the logging function `loggit()` to compose
 much more custom logs, e.g. to include custom fields or to prevent
@@ -77,24 +70,22 @@ throwing actual conditions.
 
 ``` r
 loggit2::loggit("ERROR", "This will log an error", anything_else = "you want to include")
-#> {"timestamp": "2024-05-26T16:39:20+0200", "log_lvl": "ERROR", "log_msg": "This will log an error", "anything_else": "you want to include"}
 
 # Read log file into data frame to implement logic based on entries
 loggit2::read_logs()
 #>                  timestamp log_lvl                   log_msg       anything_else
-#> 1 2024-05-26T16:39:20+0200    INFO       This is a message\n                <NA>
-#> 2 2024-05-26T16:39:20+0200    WARN         This is a warning                <NA>
-#> 3 2024-05-26T16:39:20+0200   ERROR          This is an error                <NA>
-#> 4 2024-05-26T16:39:20+0200   ERROR This is another condition                <NA>
-#> 5 2024-05-26T16:39:20+0200   ERROR    This will log an error you want to include
+#> 1 2027-01-02T11:45:37+0100    INFO       This is a message\n                <NA>
+#> 2 2027-01-02T11:45:37+0100    WARN         This is a warning                <NA>
+#> 3 2027-01-02T11:45:37+0100   ERROR          This is an error                <NA>
+#> 4 2027-01-02T11:45:37+0100   ERROR This is another condition                <NA>
+#> 5 2027-01-02T11:45:37+0100   ERROR    This will log an error you want to include
 ```
 
 No further configurations are necessary for this: just throw nearly
 whatever you want at it, and it’ll become a structured log.
 
-Check out the
-[vignettes](https://cran.r-project.org/web/packages/loggit2/vignettes/)
-for more details and features.
+Check out the [vignettes](https://r-loggit.org/articles) for more
+details and features.
 
 ## Installation
 
