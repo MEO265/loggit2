@@ -14,6 +14,7 @@ knitr::opts_chunk$set( #nolint
   comment = "#>"
 )
 old <- options(width = 200L)
+vignette_echo <- loggit2::set_echo(echo = FALSE, confirm = FALSE)
 ```
 
 
@@ -97,19 +98,22 @@ loggit2::set_log_level(old_log_lvl)
 ```
 
 ### Echo
-Whether log messages should also be output to `stdout` can be controlled via the environment variable `ECHO_LOGGIT2` or the function `set_echo()`. Additionally, all logging functions and wrappers of the base R condition handler allow direct control via the `echo` argument.
+Whether log messages should also be output to `stdout` can be controlled via the environment variable
+`ECHO_LOGGIT2` or the function `set_echo()`.[^2] All logging functions and wrappers of the base R condition
+handler also allow direct control via the `echo` argument. Local function arguments take precedence over the
+session-wide setting.
+
 ```{r}
-old_echo <- loggit2::set_echo(FALSE)
-loggit2::message("This message will not be logged, but it will be output to the console.")
-loggit2::message("This message will be logged and output to the console.", echo = TRUE)
+loggit2::message("The condition is displayed, but the log entry is not echoed.")
+loggit2::message("The log entry is echoed for this call.", echo = TRUE)
 
-loggit2::set_echo(TRUE, confirm = FALSE)
-loggit2::message("This message will be logged and output to the console.")
-loggit2::message("This message will be logged, but it will not be echoed.", echo = FALSE)
-
-loggit2::with_loggit(echo = FALSE, {
-  base::message("This message will be logged, but it will not be output to the console.")
+loggit2::with_loggit(echo = TRUE, {
+  base::message("The log entry is echoed within this expression.")
 })
+
+old_echo <- loggit2::set_echo(TRUE)
+loggit2::message("The log entry is echoed using the session-wide setting.")
+loggit2::message("The log entry is not echoed for this call.", echo = FALSE)
 
 loggit2::set_echo(old_echo)
 ```
@@ -132,6 +136,9 @@ An alternative is to use `with_loggit()`. As mentioned above, almost all configu
 
 [^1]: Note: "Session-wide" means that (unless locally configured otherwise) calls to `loggit2` functions in other packages will use the same settings. Consider this when using `loggit2` in a package that will be used elsewhere.
 
+[^2]: Echo is disabled for this vignette.
+
 ```{r, include = FALSE}
+loggit2::set_echo(vignette_echo, confirm = FALSE)
 options(old)
 ```

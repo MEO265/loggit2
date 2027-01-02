@@ -13,6 +13,7 @@ knitr::opts_chunk$set( #nolint
   collapse = TRUE,
   comment = "#>"
 )
+old_echo <- loggit2::set_echo(echo = FALSE, confirm = FALSE)
 ```
 
 Ideally, I would have preferred to further develop `{loggit}`, as I consider the concept highly commendable and worthy of
@@ -119,4 +120,8 @@ f <- function() {
 }
 
 f()
+```
+
+```{r, include = FALSE}
+loggit2::set_echo(old_echo, confirm = FALSE)
 ```

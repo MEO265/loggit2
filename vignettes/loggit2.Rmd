@@ -14,6 +14,7 @@ knitr::opts_chunk$set( #nolint
   comment = "#>"
 )
 old <- options(width = 200L)
+old_echo <- loggit2::set_echo(echo = FALSE, confirm = FALSE)
 ```
 
 `loggit2` is an easy-to-use, yet powerful, [`ndjson`](https://github.com/ndjson)
@@ -32,7 +33,7 @@ There are three ways to populate the log in `loggit2`. First, through wrapper fu
 handler, second, via the `loggit()` log function, and third, by logging (external) expressions using `with_loggit()`.
 
 Each function of these three methods has the parameter `echo`, which determines whether the log entries should also
-be echoed to `stdout`.
+be echoed to `stdout`. Echoing is disabled in this vignette, as echoing defaults to `FALSE`.
 
 ### Condition Log Handling
 
@@ -191,6 +192,7 @@ loggit2::read_logs()
 
 
 ```{r, include = FALSE}
+loggit2::set_echo(old_echo, confirm = FALSE)
 options(old)
 ```
 
