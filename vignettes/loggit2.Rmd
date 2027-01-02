@@ -61,7 +61,7 @@ loggit2::stopifnot("This is another condition" = FALSE)
 Besides the `echo` parameter, the functions have an additional parameter `.loggit`, which allows to deactivate
 the logging such that the function behaves exactly like the base `R` equivalents.
 ```{r}
-loggit2::warning("This is a alternative warning", echo = FALSE)
+loggit2::warning("This is an alternative warning", echo = TRUE)
 
 loggit2::warning("This is not part of the log", .loggit = FALSE)
 ```
@@ -84,9 +84,9 @@ This function does not trigger any conditions; it only populates the log.
 ```{r}
 loggit2::loggit("INFO", "This is a message", ID = 1L, boole = TRUE)
 
-loggit2::loggit("WARN", "This is a alternative warning", echo = FALSE)
+loggit2::loggit("WARN", "This is an alternative warning")
 
-loggit2::loggit("DEBUG", "This is a message", Why = "Because", echo = FALSE)
+loggit2::loggit("DEBUG", "This is a message", Why = "Because")
 ```
 
 To allow log levels other than "DEBUG", "INFO", "WARN" or "ERROR" the `custom_log_lvl` parameter must be set.
@@ -135,7 +135,7 @@ print(x)
 loggit2::with_loggit({
   x <- fun_b()
   fun_a()
-}, echo = FALSE)
+})
 ```
 Additionally, `with_loggit()` allows alternative settings (logfile, echo, etc.) to be used for a specific section of code.
 
