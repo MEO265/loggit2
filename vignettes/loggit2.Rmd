@@ -29,16 +29,19 @@ In order to use the full potential of `loggit2`, it is advisable to take a look 
 [further configurations](further_configurations.html) after reading this vignette.
 
 ## Logging
-There are three ways to populate the log in `loggit2`. First, through wrapper functions of the base `R` condition
-handler, second, via the `loggit()` log function, and third, by logging (external) expressions using `with_loggit()`.
+There are three ways to populate the log in `loggit2`:
+
+- Use logging-enabled counterparts to base R's condition functions.
+- Write log entries directly with `loggit()`.
+- Log conditions from existing code with `with_loggit()`.
 
 Each function of these three methods has the parameter `echo`, which determines whether the log entries should also
-be echoed to `stdout`. Echoing is disabled in this vignette, as echoing defaults to `FALSE`.
+be echoed to `stdout`. Echoing is disabled in this vignette.
 
 ### Condition Log Handling
 
-`loggit2` provides a set of wrappings for base R’s `message()`, `warning()`, `stop()` and
-`stopifnot()` functions that maintain identical functionality[^2], except the additional logging.
+`loggit2` provides logging-enabled counterparts to base R’s `message()`, `warning()`, `stop()` and
+`stopifnot()` functions.[^2]
 Thus, it is sufficient to import the `loggit2` namespace, for example by using `library("loggit2")`,
 or by prefixing `loggit2::` at the desired locations.
 
@@ -204,5 +207,5 @@ options(old)
 
 [^2]: This means in particular that `tryCatch` and similar functions can be used as usual.
 
-[^3]: Just like with the direct use of the wrappers for condition handlers, `tryCatch` and similar mechanisms
+[^3]: Just like with the logging-enabled counterparts to base R's condition functions, `tryCatch` and similar mechanisms
 can be used as usual.

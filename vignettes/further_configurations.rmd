@@ -41,7 +41,7 @@ Each time a function of `loggit2` is called, the settings from the three tiers a
 The configuration options of `loggit2` are described below. For details, refer to the function documentation.
 
 ### Log file
-The log file can be set either via the environment variable `FILE_LOGGIT2`, the function `set_log_file()`, or the `logfile` argument of the logging functions `loggit()` and `with_loggit()`. The wrappers of the base R condition handler always use the session-wide configuration.
+The log file can be set either via the environment variable `FILE_LOGGIT2`, the function `set_log_file()`, or the `logfile` argument of the logging functions `loggit()` and `with_loggit()`. The logging-enabled counterparts to base R's condition functions always use the session-wide configuration.
 
 
 ```{r, echo = -1}
@@ -68,7 +68,7 @@ loggit2::set_logfile(old_log)
 ```
 
 ### Log level
-The log level can be set either via the environment variable `LEVEL_LOGGIT2` or the function `set_log_level()`. The `.loggit` argument can also be passed to the wrappers of the base R condition handler to enforce logging (`TRUE`) or suppress it (`FALSE`). The logging function `loggit()` can enforce logging through the `ignore_log_level` argument. `with_loggit()` allows setting a log level for the code block being executed.
+The log level can be set either via the environment variable `LEVEL_LOGGIT2` or the function `set_log_level()`. The `.loggit` argument can also be passed to the logging-enabled counterparts to base R's condition functions to enforce logging (`TRUE`) or suppress it (`FALSE`). The logging function `loggit()` can enforce logging through the `ignore_log_level` argument. `with_loggit()` allows setting a log level for the code block being executed.
 ```{r, error = TRUE}
 old_log_lvl <- loggit2::set_log_level("INFO")
 loggit2::message("This message will be logged, since the log level is INFO.")
@@ -99,9 +99,9 @@ loggit2::set_log_level(old_log_lvl)
 
 ### Echo
 Whether log messages should also be output to `stdout` can be controlled via the environment variable
-`ECHO_LOGGIT2` or the function `set_echo()`.[^2] All logging functions and wrappers of the base R condition
-handler also allow direct control via the `echo` argument. Local function arguments take precedence over the
-session-wide setting.
+`ECHO_LOGGIT2` or the function `set_echo()`.[^2] The logging functions and logging-enabled counterparts to
+base R's condition functions also allow direct control via the `echo` argument. Local function arguments take
+precedence over the session-wide setting.
 
 ```{r}
 loggit2::message("The condition is displayed, but the log entry is not echoed.")

@@ -1,6 +1,7 @@
 # loggit2 (development version)
 
 * Made minor adjustments to improve code style.
+* Clarified the logging approaches in the README and vignettes, including `with_loggit()`.
 
 # loggit2 2.4.0
 
