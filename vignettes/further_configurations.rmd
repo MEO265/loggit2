@@ -28,7 +28,7 @@ vignette_echo <- loggit2::set_echo(echo = FALSE, confirm = FALSE)
 2. Global/Session-wide[^1] Configuration
 3. Local/Function-specific Configuration
 
-The first tier is the Meta or System-wide Configuration. It is defined by environment variables that are read by `loggit2` when the package is loaded. These settings then serve as default values for the session-wide configuration.
+The first tier is the Meta or System-wide Configuration. It is defined by environment variables that are read by `loggit2` when the package is loaded. These settings then serve as default values for the corresponding session-wide configuration.
 
 The second tier is the Global or Session-wide Configuration. It is defined by the `set_*()` functions of `loggit2`.
 
@@ -41,7 +41,7 @@ Each time a function of `loggit2` is called, the settings from the three tiers a
 The configuration options of `loggit2` are described below. For details, refer to the function documentation.
 
 ### Log file
-The log file can be set either via the environment variable `FILE_LOGGIT2`, the function `set_log_file()`, or the `logfile` argument of the logging functions `loggit()` and `with_loggit()`. The logging-enabled counterparts to base R's condition functions always use the session-wide configuration.
+The log file can be set either via the environment variable `FILE_LOGGIT2`, the function `set_logfile()`, or the `logfile` argument of the logging functions `loggit()` and `with_loggit()`. The logging-enabled counterparts to base R's condition functions always use the session-wide configuration.
 
 
 ```{r, echo = -1}
@@ -127,12 +127,31 @@ loggit2::message("This message will be logged with a timestamp in the format HH:
 loggit2::set_timestamp_format(old_ts)
 ```
 
+### Call options
+Use `set_call_options()` to include the originating call in log entries by setting `log_call = TRUE`.
+Set `full_stack = TRUE` as well to include the available call stack. These settings also apply to conditions
+logged by `with_loggit()`. Omitted options are reset to their defaults, so specify both when enabling the stack.
+
+```{r}
+old_call_options <- loggit2::set_call_options(log_call = TRUE)
+loggit2::message("This log entry includes its call.", .loggit = TRUE)
+tail(loggit2::read_logs()[["log_call"]], 1L)
+
+loggit2::set_call_options(log_call = TRUE, full_stack = TRUE)
+loggit2::message("This log entry includes the call stack.", .loggit = TRUE)
+
+loggit2::set_call_options(.arg_list = old_call_options)
+```
+
+The call information can be inspected in the `log_call` column returned by `read_logs()`. Direct calls to
+`loggit()` do not supply a condition call, so that column contains `NA` for those entries.
+
 ## Temporary Configuration
 Depending on the use case, it may be useful to change temporary configurations, e.g., to log to a different file in a specific code block or to log a particular part of the code with more details (higher log level).
 
 One way is to manually set and reset the configurations (e.g., by using `on.exit()`), but this is cumbersome and error-prone.
 
-An alternative is to use `with_loggit()`. As mentioned above, almost all configurations can be adjusted directly in `with_loggit()`.
+An alternative is to use `with_loggit()`. As mentioned above, the log file, log level and echo setting can be adjusted directly in `with_loggit()`.
 
 [^1]: Note: "Session-wide" means that (unless locally configured otherwise) calls to `loggit2` functions in other packages will use the same settings. Consider this when using `loggit2` in a package that will be used elsewhere.
 
