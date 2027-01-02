@@ -310,6 +310,22 @@ test_that("uncaught errors terminate a script without an extra wrapper in the tr
   }
 })
 
+test_that("stopifnot keeps the failing argument's calls in an uncaught traceback", {
+  script <- c(
+    "f <- function() g()",
+    "g <- function() h()",
+    "h <- function() base::stop('failed')",
+    "run <- function() stopifnot(f())",
+    "run()"
+  )
+  expected <- run_handler_script(c("stopifnot <- base::stopifnot", script))
+  actual <- run_handler_script(c("stopifnot <- loggit2::stopifnot", script))
+  expect_identical(attr(actual, "status"), 1L)
+  expect_identical(actual[1L], expected[1L])
+  expect_true(any(grepl("f -> g -> h", expected, fixed = TRUE)))
+  expect_true(any(grepl("f -> g -> h", actual, fixed = TRUE)))
+})
+
 test_that("a missing directory cannot replace the original condition", {
   path <- file.path(tempfile(), "app.log")
   old <- set_logfile(path, create = FALSE, confirm = FALSE)

@@ -175,21 +175,28 @@ stop <- function(..., call. = TRUE, domain = NULL, .loggit = NA, echo = get_echo
 #'
 #' @export
 stopifnot <- function(..., exprs, exprObject, local, .loggit = NA, echo = get_echo()) {
-  # Required to avoid early (and simultaneous) evaluation of the arguments.
-  # Also handles the case of 'missing' at the same time.
-  call_args <- as.list(match.call()[-1L])
-  if (!is.null(names(call_args))) call_args <- call_args[!names(call_args) %in% c("echo", ".loggit")]
-  stop_call <- as.call(c(quote(base::stopifnot), call_args))
-  error <- tryCatch({
-    eval.parent(stop_call, 1L)
-    return(invisible(NULL))
-  }, error = identity)
-  # A directly failing argument can report the evaluation call we built above.
-  # Restore the caller's expression while retaining calls from deeper functions.
-  if (identical(conditionCall(error), stop_call)) error[["call"]] <- sys.call()
-  if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
-    loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(error), log_call = conditionCall(error), echo = echo)
-  }
+  # Forward the original expressions so base R can evaluate them one at a time.
+  caller <- sys.parent()
+  original <- sys.call()
+  stop_call <- match.call()
+  stop_call[[1L]] <- quote(base::stopifnot)
+  if (!missing(.loggit)) stop_call[[".loggit"]] <- NULL
+  if (!missing(echo)) stop_call[["echo"]] <- NULL
+
+  # A calling handler sees the error before R unwinds the failing argument.
+  # Only direct failures need a restart to remove the wrapper's evaluation frames.
+  error <- withRestarts(
+    withCallingHandlers(eval(stop_call, parent.frame()), error = function(e) {
+      direct <- identical(conditionCall(e), stop_call)
+      if (direct) e[["call"]] <- original
+      if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {
+        loggit_internal(log_lvl = "ERROR", log_msg = conditionMessage(e), log_call = conditionCall(e), echo = echo)
+      }
+      if (direct || identical(conditionCall(e), sys.call(caller))) invokeRestart("loggit2_assertion", e)
+    }),
+    loggit2_assertion = identity
+  )
+  if (is.null(error)) return(invisible(NULL))
   # Rf_errorcall only carries a message and a call. Preserve richer errors intact.
   if (!identical(class(error), c("simpleError", "error", "condition")) ||
         !identical(names(error), c("message", "call")) ||

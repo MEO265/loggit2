@@ -19,6 +19,7 @@
 * `with_loggit()` skips file access at level `NONE` and safely cleans up its original file after a directory change or deletion.
 * Duplicate custom field names are rejected before writing. A `NULL` field is stored as JSON `null` and read as `NA`.
 * `warning()` and `stop()` now interpret `call.` like base R. For example, `call. = NA` retains the originating call.
+* `stopifnot()` preserves nested function calls in the traceback when an assertion argument raises an error.
 
 ## Minor Changes
 * Made minor adjustments to improve code style.
