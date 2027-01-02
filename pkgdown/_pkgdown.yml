@@ -1,5 +1,7 @@
 url: https://r-loggit.org/
 
+llm-docs: true
+
 home:
   title: Easy-to-Use, Dependencyless Logger for R
   description: An easy-to-use 'ndjson' logger, providing logging wrappers for base R's `message()`, `warning()`, and `stop()` functions, among others.
