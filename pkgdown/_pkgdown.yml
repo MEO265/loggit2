@@ -4,7 +4,7 @@ llm-docs: true
 
 home:
   title: Easy-to-Use, Dependencyless Logger for R
-  description: An easy-to-use 'ndjson' logger, providing logging wrappers for base R's `message()`, `warning()`, and `stop()` functions, among others.
+  description: An easy-to-use 'ndjson' logger, providing logging-enabled counterparts to base R's `message()`, `warning()`, and `stop()` functions, among others.
   sidebar:
     structure: [links, license, dev]
 
