@@ -2,6 +2,7 @@
 
 * Made minor adjustments to improve code style.
 * Clarified the logging approaches in the README and vignettes, including `with_loggit()`.
+* Updated the fork article with the CRAN archival date of `loggit`.
 
 # loggit2 2.4.0
 
