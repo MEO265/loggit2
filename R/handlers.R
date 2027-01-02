@@ -63,7 +63,8 @@ warning <- function(..., call. = TRUE, immediate. = FALSE, noBreaks. = FALSE,
   condition <- if (is_condition) {
     ..1
   } else {
-    call <- if (call.) find_call()
+    # Base R only omits the call when the first coerced flag is FALSE.
+    call <- if (!isFALSE(as.logical(call.)[1L])) find_call()
     simpleWarning(.makeMessage(..., domain = domain), call = call)
   }
   if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 2L)) {
@@ -126,7 +127,7 @@ stop <- function(..., call. = TRUE, domain = NULL, .loggit = NA, echo = get_echo
   error <- if (is_condition) {
     ..1
   } else {
-    call <- if (call.) find_call()
+    call <- if (!isFALSE(as.logical(call.)[1L])) find_call()
     simpleError(.makeMessage(..., domain = domain), call = call)
   }
   if (isTRUE(.loggit) || (!isFALSE(.loggit) && get_log_level() >= 1L)) {

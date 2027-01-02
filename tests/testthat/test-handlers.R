@@ -519,6 +519,22 @@ test_that("the four handlers report the same calls as base R in nested functions
   }
 })
 
+test_that("warning and stop interpret call. like base R for NA, empty and coerced flags", {
+  old <- set_echo(FALSE, confirm = FALSE)
+  on.exit({
+    set_echo(old, confirm = FALSE)
+    cleanup()
+  })
+  capture <- function(handler, flag) {
+    inner <- function() handler("test", call. = flag)
+    tryCatch(inner(), warning = identity, error = identity)
+  }
+  for (flag in list(NA, logical(), 0L, 1L, c(FALSE, TRUE), c(TRUE, FALSE))) {
+    expect_identical(capture(warning, flag), capture(base::warning, flag))
+    expect_identical(capture(stop, flag), capture(base::stop, flag))
+  }
+})
+
 test_that("an error raised directly in an assertion reports the caller's expression", {
   old <- set_echo(FALSE, confirm = FALSE)
   on.exit({
