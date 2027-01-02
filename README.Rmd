@@ -61,6 +61,12 @@ base::stopifnot("This is a condition" = FALSE)
 loggit2::stopifnot("This is another condition" = FALSE)
 ```
 
+For debug messages without signaling a condition, use `debuginfo()`:
+
+```{r}
+loggit2::debuginfo("This is a debug message")
+```
+
 You can also directly use the logging function `loggit()` to compose much more custom logs, e.g.
 to include custom fields or to prevent throwing actual conditions.
 

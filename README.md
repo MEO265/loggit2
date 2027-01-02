@@ -64,6 +64,12 @@ loggit2::stopifnot("This is another condition" = FALSE)
 #> ! This is another condition
 ```
 
+For debug messages without signaling a condition, use `debuginfo()`:
+
+``` r
+loggit2::debuginfo("This is a debug message")
+```
+
 You can also directly use the logging function `loggit()` to compose
 much more custom logs, e.g. to include custom fields or to prevent
 throwing actual conditions.
@@ -74,11 +80,12 @@ loggit2::loggit("DEBUG", "This will log anything", you_want = 123)
 # Read log file into data frame to implement logic based on entries
 loggit2::read_logs()
 #>                  timestamp log_lvl                   log_msg you_want
-#> 1 2027-01-02T14:29:19+0100    INFO This is another message\n     <NA>
-#> 2 2027-01-02T14:29:19+0100    WARN   This is another warning     <NA>
-#> 3 2027-01-02T14:29:19+0100   ERROR     This is another error     <NA>
-#> 4 2027-01-02T14:29:19+0100   ERROR This is another condition     <NA>
-#> 5 2027-01-02T14:29:19+0100   DEBUG    This will log anything      123
+#> 1 2027-01-02T14:31:33+0100    INFO This is another message\n     <NA>
+#> 2 2027-01-02T14:31:33+0100    WARN   This is another warning     <NA>
+#> 3 2027-01-02T14:31:33+0100   ERROR     This is another error     <NA>
+#> 4 2027-01-02T14:31:33+0100   ERROR This is another condition     <NA>
+#> 5 2027-01-02T14:31:33+0100   DEBUG   This is a debug message     <NA>
+#> 6 2027-01-02T14:31:33+0100   DEBUG    This will log anything      123
 ```
 
 No further configurations are necessary for this: just throw nearly

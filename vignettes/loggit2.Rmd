@@ -66,6 +66,12 @@ loggit2::warning("This is an alternative warning", echo = TRUE)
 loggit2::warning("This is not part of the log", .loggit = FALSE)
 ```
 
+For debug messages without signaling a condition, use `debuginfo()`. It writes a `DEBUG` log entry:
+
+```{r}
+loggit2::debuginfo("This is a debug message")
+```
+
 <details>
 <summary>Click here to see the generated log</summary>
 ```{r, echo = FALSE}
