@@ -16,6 +16,17 @@ template:
     image:
       src: https://filedn.eu/ldV4y5YKQXjQ0wNYvKjlJrp/opengraph_filled_2.png
 
+articles:
+  - title: Guides
+    navbar: ~
+    contents:
+      - loggit2
+      - further_configurations
+  - title: Other
+    navbar: ~
+    contents:
+      - articles/fork
+
 reference:
   - title: Condition log handlers
   - contents:
