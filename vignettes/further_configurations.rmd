@@ -133,12 +133,26 @@ logged by `with_loggit()`. Omitted options are reset to their defaults, so speci
 
 ```{r}
 old_call_options <- loggit2::set_call_options(log_call = TRUE)
-loggit2::message("This log entry includes its call.", .loggit = TRUE)
+loggit2::message("This log entry includes its call.")
 tail(loggit2::read_logs()[["log_call"]], 1L)
 
 loggit2::set_call_options(log_call = TRUE, full_stack = TRUE)
-loggit2::message("This log entry includes the call stack.", .loggit = TRUE)
+```
 
+For example, nested calls can produce the following stack. The exact stack depends on the calling context.
+
+```r
+inner <- function() loggit2::message("This log entry includes the call stack.")
+outer <- function() inner()
+outer()
+#> This log entry includes the call stack.
+cat(tail(loggit2::read_logs()[["log_call"]], 1L), "\n", sep = "")
+#> outer()
+#> inner()
+#> loggit2::message("This log entry includes the call stack.")
+```
+
+```{r}
 loggit2::set_call_options(.arg_list = old_call_options)
 ```
 
