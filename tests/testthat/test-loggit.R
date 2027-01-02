@@ -96,3 +96,36 @@ test_that("loggit handles call options correctly (with ...)", {
   expect_identical(log_df[["custom_field"]], "value")
 })
 cleanup()
+
+test_that("duplicate fields are rejected before any record is written", {
+  path <- tempfile()
+  on.exit(unlink(path))
+  fields <- list(1L, 2L)
+  names(fields) <- rep("id", 2L)
+  expect_error(do.call(loggit, c(list("INFO", "duplicate", logfile = path, echo = FALSE), fields)), "unique")
+  expect_false(file.exists(path))
+})
+
+test_that("NULL custom fields retain their names and are stored as JSON null", {
+  path <- tempfile()
+  on.exit(unlink(path))
+  loggit("INFO", "login", user = NULL, id = 1L, token = NULL, logfile = path, echo = FALSE)
+  loggit("INFO", "login", user = "null", id = 2L, token = "null", logfile = path, echo = FALSE)
+  records <- read_logs(path)
+  expect_identical(records$user, c(NA_character_, "null"))
+  expect_identical(records$id, c("1", "2"))
+  expect_identical(records$token, c(NA_character_, "null"))
+  expect_true(grepl("\"user\": null", readLines(path)[[1L]], fixed = TRUE))
+})
+
+test_that("a NULL field, an explicit NA and an absent field share a character column", {
+  path <- tempfile()
+  on.exit(unlink(path))
+  loggit("INFO", "anonymous", user = NULL, logfile = path, echo = FALSE)
+  loggit("INFO", "unknown", user = NA_character_, logfile = path, echo = FALSE)
+  loggit("INFO", "absent", logfile = path, echo = FALSE)
+  loggit("INFO", "empty", user = "", logfile = path, echo = FALSE)
+  rows <- read_logs(path)
+  expect_identical(rows$user, c(NA_character_, NA_character_, NA_character_, ""))
+  expect_identical(grepl("\"user\": null", readLines(path), fixed = TRUE), c(TRUE, TRUE, FALSE, FALSE))
+})

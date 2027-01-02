@@ -18,7 +18,7 @@ with_loggit(
 
 \item{echo}{Should the log entry (json) be echoed to \code{stdout} as well?}
 
-\item{log_level}{The log level to use.}
+\item{log_level}{The log level to use. At \code{"NONE"}, the expression runs without opening a log file.}
 }
 \value{
 The result of the expression.

@@ -22,6 +22,12 @@ Returns a \code{data.frame} containing all the logs in the provided \code{ndjson
 \details{
 \code{read_logs()} returns a \code{data.frame} with the empty character columns "timestamp", "log_lvl" and "log_msg"
 if the log file has no entries.
+
+If a field has no value after the colon, the reader returns \code{NA} and warns with the file line and field name.
+A JSON \code{null} also returns \code{NA} without a warning.
+
+The reader expects UTF-8. It warns with the affected file line numbers and replaces invalid bytes with
+hexadecimal markers such as \code{"<ff>"} in the returned data. The file is unchanged.
 }
 \examples{
 \dontrun{

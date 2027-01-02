@@ -8,8 +8,8 @@ NULL
 #' @param log_lvl Log level. A atomic vector of length one (usually `character`). Will be coerced to `character`.
 #' @param log_msg Log message. A atomic vector of length one (usually `character`). Will be coerced to `character`.
 #' @param logfile Path of log file to write to.
-#' @param ... Named arguments, each a atomic vector of length one, you wish to log. Will be coerced to `character`.
-#'   The names of the arguments are treated as column names in the log.
+#' @param ... Custom fields with unique names. Each atomic value of length one is converted to `character`.
+#'   A `NULL` field is stored as JSON `null` and read back as `NA`.
 #' @param custom_log_lvl Allow log levels other than "DEBUG", "INFO", "WARN", and "ERROR"?
 #' @param ignore_log_level Ignore the log level set by `set_log_level()`?
 #' @inheritParams write_ndjson
@@ -84,12 +84,10 @@ loggit <- function(log_lvl, log_msg, ..., echo = get_echo(), custom_log_lvl = FA
 loggit_internal <- function(log_lvl, log_msg, log_call = NULL, echo = get_echo(), logfile = get_logfile(),
                             call_options = get_call_options()) {
   timestamp <- format(Sys.time(), format = .config[["ts_format"]])
-  log_df <- list(timestamp = timestamp, log_lvl = as.character(log_lvl), log_msg = as.character(log_msg))
+  log_df <- list(timestamp = timestamp, log_lvl = log_lvl, log_msg = log_msg)
   if (call_options[["log_call"]]) {
     log_df[["log_call"]] <- call_2_string(log_call, full_stack = call_options[["full_stack"]])
   }
-  log_df <- as.data.frame.list(log_df, stringsAsFactors = FALSE, check.names = FALSE, fix.empty.names = FALSE)
-
   write_ndjson(log_df, echo = echo, logfile = logfile)
 }
 
@@ -111,16 +109,18 @@ loggit_dots <- function(log_lvl, log_msg, ..., echo, logfile = get_logfile()) {
   if (is.null(field_names) || anyNA(field_names) || !all(nzchar(field_names))) {
     base::stop("All custom log fields should be named.")
   }
+  if (anyDuplicated(field_names)) base::stop("Custom log field names must be unique.")
   if (any(c("timestamp", "log_call") %in% field_names)) {
     base::warning("The 'timestamp' and 'log_call' fields are reserved and will be ignored.")
     dots <- dots[!field_names %in% c("timestamp", "log_call")]
   }
+  dots[vapply(dots, is.null, logical(1L))] <- NA_character_
   if (any(lengths(dots) > 1L)) {
     base::warning("Each custom log field should be of length one, or else your logs will be multiplied!")
   }
 
   timestamp <- format(Sys.time(), format = .config[["ts_format"]])
-  log_df <- list(timestamp = timestamp, log_lvl = as.character(log_lvl), log_msg = as.character(log_msg))
+  log_df <- list(timestamp = timestamp, log_lvl = log_lvl, log_msg = log_msg)
   if (get_call_options()[["log_call"]]) log_df[["log_call"]] <- NA_character_
   log_df <- c(log_df, dots)
   log_df <- as.data.frame.list(log_df, stringsAsFactors = FALSE, check.names = FALSE, fix.empty.names = FALSE)

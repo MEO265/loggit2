@@ -1,0 +1,1309 @@
+---
+title: "Reviewing eight loggit2 fixes"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Reviewing eight loggit2 fixes}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+## How to read this review
+
+The comparison starts at `origin/main` (`c7ac89b`, version `2.4.0.9000`).
+Each section names the commit that fixes the behavior, shows the input and
+compares the output. The examples use R 4.5.3 on Windows. The same package
+version appears on both builds, so use the commit IDs to distinguish them.
+
+The examples and outputs are **static Markdown**. Rendering this document
+does not install, load or run loggit2. A Markdown viewer can display the
+source directly. To build a standalone HTML copy with Pandoc, run this
+command from the repository root:
+
+```sh
+pandoc vignettes/bugfixes.Rmd --from=markdown --standalone --toc -o bugfixes.html
+```
+
+For a source review, run `git show <commit>` with the ID in the relevant
+section. The eight numbered fixes and the two follow-up changes to
+`call.` and the `stopifnot()` traceback each have a commit with a
+NEWS entry and tests.
+The paths below are relative to the repository root. The final documentation
+commit contains this vignette only. The comparison covers the eight original
+fixes, the two follow-ups and the tests used to check them on GitHub.
+
+### What to inspect in the diff
+
+The numbered sections trace user-visible changes from the R entry point
+to the output. The following files support those changes across sections.
+
+| Files | What changed and why |
+|---|---|
+| `src/loggit.h`, `src/register.cpp` | Declare and register the native error, warning and string routines. The registered calls take two, three and two arguments respectively. R continues to resolve them through the package's registered symbols. |
+| `R/zzz.R` | The package loading hook gained internal roxygen documentation in `c0dc78e`. Its five setup calls still run in the same order. |
+| `R/utils.R`, `man/read_logs.Rd` | Explain both reader diagnostics, missing field values and invalid bytes. |
+| `man/sanitizers.Rd`, `man/write_ndjson.Rd` | Describe the single-pass escaping and the two input forms for the writer. |
+| `man/open_log_file.Rd`, `man/report_log_failure.Rd`, `man/with_loggit.Rd` | Document connection ownership, failed writes and the early return at `NONE`. |
+| `man/loggit.Rd`, `man/loggit_dots.Rd` | Document unique custom names and how `NULL` is represented. |
+| `tests/testthat/testdata/locale/de/LC_MESSAGES/R-stats.po` and `.mo` | The text catalog contains the test translation. R reads its compiled counterpart. Both belong to the translation test in section 5. |
+
+The help files are generated from the roxygen comments. The changes
+leave the package's exports, dependency declarations and development
+version in `DESCRIPTION` unchanged. The new entries in `NEWS.md` are
+grouped by user-visible fixes, minor changes and internals.
+
+### Reproducing the examples
+
+To rerun an example, use the corresponding package build in a fresh R session.
+Use a separate temporary file for each section. The fixed timestamp makes it
+easy to compare the contents of the files. Console echo is disabled so that
+the examples show R's own messages and warnings. The log still receives them.
+
+```r
+library(loggit2)
+path <- tempfile()
+set_logfile(path, confirm = FALSE)
+set_echo(FALSE, confirm = FALSE)
+set_timestamp_format("2027-01-01T12:00:00+0000", confirm = FALSE)
+```
+
+The output blocks show the relevant lines. Startup messages and temporary
+paths are omitted. Use `readLines(path)` to inspect the file as text and
+`read_logs(path)` to inspect the decoded data frame. In section 2 the
+difference matters because the data frame alone cannot tell you whether
+an `NA` came from a damaged record.
+
+## 1. Uncaught errors now stop the script
+
+**Commit `c0dc78e`** · `R/handlers.R`, `src/throw_error.cpp`,
+`src/register.cpp` · Tests in `tests/testthat/test-handlers.R`
+
+Run this script with `Rscript check.R`. The last line represents a step that
+must only run after validation succeeds.
+
+```r
+library(loggit2)
+set_echo(FALSE, confirm = FALSE)
+g <- function() stopifnot(FALSE)
+f <- function() g()
+f()
+cat("continued\n")
+```
+
+**Before** · The failed assertion was logged, but the script continued.
+
+```text
+NULL
+continued
+```
+
+Exit status **0**. A batch scheduler could report success.
+
+**After** · The script stops at the failed assertion.
+
+```text
+Error in g() : FALSE is not TRUE
+Calls: f -> g -> stopifnot
+Execution halted
+```
+
+Exit status **1**. Replacing the body of `g()` with `stop("failed %s")`
+also gives status 1 and prints:
+
+```text
+Error in g() : failed %s
+Calls: f -> g
+Execution halted
+```
+
+**Why the old code continued.** `signalCondition()` notifies registered
+handlers. If no handler transfers control, it can return normally. A test
+that catches an error with `tryCatch()` alone cannot distinguish this case
+from an error that would terminate an unattended script.
+
+**How the fix works.** For a failed assertion such as `stopifnot(FALSE)` or a plain `stop()` error,
+the wrappers log the error and call R's native
+`Rf_errorcall()` through a registered `.Call` routine. It raises the error
+with the supplied call and avoids another R function in the traceback. The
+C++ helper uses a fixed `"%s"` format so that a percent sign in the message
+is ordinary text. The separate path for custom condition objects is covered
+in section 6.
+
+**Review check.** The subprocess test checks the exit status, the reported
+call, the absence of `continued` and the absence of an extra anonymous
+frame. It runs each failure with logging enabled and with
+`.loggit = FALSE`. Disabling the log changes whether an entry is written,
+but both runs must still exit with status 1. An enclosing `tryCatch()`
+can still handle an error.
+
+The subprocess helper loads the source tree during local development.
+For an installed package, including a `covr` run, it uses the same
+library directory as the parent process. Both layouts contain a
+`DESCRIPTION` file, so the helper checks for the native source file.
+
+## 2. Bound the reader on empty and incomplete records
+
+**Commit `46908bc`** · `src/split_json.cpp`, `R/split_json.R`, `R/utils.R` · Tests in
+`tests/testthat/test-json.R`
+
+Consider a damaged first record followed by a complete record:
+
+```text
+{"id": , "state": "partial"}
+{"id": "2", "state": "complete"}
+```
+
+**Is this valid JSON?** The first line is invalid. The colon must be followed
+by a JSON value, such as `null` or `""`. The second line is a valid object.
+Together the two lines are invalid NDJSON because each record must be valid
+on its own. A blank or spaces-only line also contains no JSON value. A file
+with zero lines is a different case and represents an empty log.
+
+A valid version with a missing ID would be:
+
+```json
+{"id": null, "state": "partial"}
+{"id": "2", "state": "complete"}
+```
+
+**Before** · The parser reached the comma with an empty value token. Its
+quote check called `token.front()` and `token.back()` before checking the
+length. Accessing either end of an empty C++ string has undefined behavior.
+A build with bounds assertions could abort the entire R process. A build
+without those checks could appear to work. There is no reliable old output
+to reproduce for that input.
+
+The whitespace scan had a separate boundary problem. For an empty line,
+`strlen(str) - 1` subtracted one from an unsigned zero before conversion
+to `int`. The resulting index could point before the buffer. A line made
+entirely of spaces could also run past the beginning during trimming.
+
+**After** · The reader preserves the first record's `state` and the
+complete second record. It returns `NA` for the damaged field and warns
+with the original file line and field name.
+
+```r
+writeLines(c('{"id": , "state": "partial"}',
+             '{"id": "2", "state": "complete"}'), path)
+read_logs(path)
+```
+
+```text
+Warning: Missing JSON value replaced with NA at line 1, field 'id'.
+    id    state
+1 <NA>  partial
+2    2 complete
+```
+
+The file still contains the invalid first line. The parser sees an empty
+value token at the comma. It records the field location separately from
+the value, so the warning can distinguish the damaged input from a valid
+JSON `null` even though both yield `NA_character_`.
+
+### Why keep reading and warn?
+
+A log is often most useful just after a failure. If a process stops during
+a write, the last record can be incomplete. Rejecting the entire file
+would make the earlier records unavailable through `read_logs()`. In this
+example the comma also gives the reader a clear boundary for continuing
+with `state`. The reader can preserve that field and the next record, but
+it cannot know what the missing ID was.
+
+The warning identifies which missing values came from damaged input.
+Compare these four lines in a separate file:
+
+```r
+comparison <- tempfile()
+writeLines(c(
+  '{"id": , "state": "partial"}',
+  '{"id": null, "state": "partial"}',
+  '{"state": "partial"}',
+  '{"id": "", "state": "partial"}'
+), comparison)
+ids <- read_logs(comparison)$id
+ids
+is.na(ids)
+```
+
+```text
+Warning: Missing JSON value replaced with NA at line 1, field 'id'.
+[1] NA NA NA ""
+[1]  TRUE  TRUE  TRUE FALSE
+```
+
+| Line | Meaning on disk | What the reader returns |
+|---|---|---|
+| 1 | Invalid JSON, no value after the colon | `NA_character_` |
+| 2 | Valid JSON, explicit `null` | `NA_character_` |
+| 3 | Valid JSON, no `id` key in this record | `NA_character_` |
+| 4 | Valid JSON, empty string | `""` |
+
+The third row gets `NA` because the reader creates a column for every
+key found anywhere in the file and fills missing cells with `NA`. An
+analysis that counts missing IDs will count three here, although only one
+record explicitly contains `null`. Even `unsanitize = FALSE` gives the
+same result. That option controls escape decoding after the parser has
+already identified the missing tokens. To inspect the original record, use
+`readLines(comparison)[1L]`.
+
+**What this fix guarantees.** It bounds memory access for the package's
+flat log format. It does not validate JSON or diagnose every malformed
+record. If the end of a record is cut off, the remaining bytes may not
+be enough to reconstruct its fields reliably.
+
+**How the diagnostic works.** The C++ parser records the field index
+when a value is empty before a comma or at the end of the record. It
+checks the token before stripping quotes, so `""` stays an empty string.
+The parser returns the affected names grouped by input line in a temporary
+attribute. `split_ndjson()` removes that attribute and issues a single R
+warning listing all locations. This happens before `last_first` reverses
+the rows. R can promote the warning to an error with `options(warn = 2L)`.
+
+For example, the input `{"id": , "state": }` on line 3 produces:
+
+```text
+Warning: Missing JSON value replaced with NA at line 3, field 'id', line 3, field 'state'.
+```
+
+**Why change the types?** `strlen()` returns a byte count of type `size_t`.
+Using `size_t` for both bounds and the loop index avoids narrowing that
+count to a signed `int`. The important change is the range convention:
+
+| | Before | After |
+|---|---|---|
+| End position | Last byte, `strlen(str) - 1` | One past the last byte, `strlen(str)` |
+| Loop condition | `i <= end` | `i < end` |
+| Empty input | Last byte has no valid index | `start == end == 0` |
+| Access to the last byte | `str[end]` | `str[end - 1]` only when `start < end` |
+
+The guard matters because `size_t` is unsigned. The reader checks the range
+before trimming spaces or braces and tests `token.size() > 1` before accessing
+the ends of a token. The quoted empty string `""` remains distinct from an
+absent value.
+
+**Review check.** The tests exercise empty input, spaces, isolated braces,
+a truncated record, a missing token and a valid record after malformed
+input. One test calls the native parser through `split_ndjson()`. A
+second writes the two records from the example and checks the resulting
+data frame through `read_logs()`. A third checks multiple missing fields,
+original line numbers with `last_first = TRUE`, and the absence of a
+warning for a valid `null`, an omitted field or an empty string. These
+tests establish recovery behavior for loggit2 records.
+
+## 3. Preserve text and produce valid UTF-8 NDJSON
+
+**Commit `6ba0553`** · `R/json.R`, `R/loggit.R`, `src/strings.cpp`,
+`src/split_json.cpp` · Tests in `tests/testthat/test-json.R` and
+`tests/testthat/test-utils.R`
+
+```r
+text <- "C:\\new\\report.txt"
+loggit("INFO", text, tag = "null")
+loggit("INFO", "x\ty", tag = NA_character_)
+rows <- read_logs(path)
+print(rows$log_msg[1L])
+identical(rows$log_msg[1L], text)
+rows$tag
+```
+
+**Before** · The path was correct on disk. The error arose when reading
+it back. Here is the actual R output:
+
+```text
+[1] "C:\\\new\\\report.txt"
+[1] FALSE
+[1] NA NA
+```
+
+The three backslashes in each group are easy to misread. R prints a
+literal backslash as `\\` and a line feed as `\n`. So the first group
+represents a backslash followed by a line feed. The second represents a
+backslash followed by a carriage return. In both places the first letter
+of the directory or file name has disappeared.
+
+To make those controls visible, replace them with labels for display:
+
+```r
+show_controls <- function(x) {
+  x <- gsub("\n", "[LF]", x, fixed = TRUE)
+  gsub("\r", "[CR]", x, fixed = TRUE)
+}
+cat(show_controls(rows$log_msg[1L]), "\n", sep = "")
+```
+
+```text
+C:\[LF]ew\[CR]eport.txt
+```
+
+`[LF]` and `[CR]` stand for actual control characters. A raw `cat()`
+would start a new line after `C:\` and then move the cursor back to the
+start of the line before printing `eport.txt`. That can overwrite parts
+of the displayed path. The path no longer identifies the original file.
+
+The second record had a separate problem on disk. The writer put a
+literal tab byte (`09` in hexadecimal) between `x` and `y` inside the
+JSON string.
+A JSON reader requires an escape such as `\t` there.
+
+**After** · These are the two lines on disk. The second line contains the
+two characters backslash and `t`.
+
+```json
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "C:\\new\\report.txt", "tag": "null"}
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "x\ty", "tag": null}
+```
+
+The decoded path matches the input byte for byte:
+
+```text
+[1] "C:\\new\\report.txt"
+[1] TRUE
+[1] "null" NA
+```
+
+| Stage | Path, with controls labelled |
+|---|---|
+| Original value in R | `C:\new\report.txt` |
+| JSON text on disk, both versions | `C:\\new\\report.txt` |
+| Old decoded value | `C:\[LF]ew\[CR]eport.txt` |
+| New decoded value | `C:\new\report.txt` |
+
+For a byte-level comparison, `charToRaw(rows$log_msg[1L])` shows exactly
+which characters changed. The two `5c` bytes are literal backslashes in
+both results. Only the bytes after them differ.
+
+```text
+Before: 43 3a 5c 0a 65 77 5c 0d 65 70 6f 72 74 2e 74 78 74
+After:  43 3a 5c 6e 65 77 5c 72 65 70 6f 72 74 2e 74 78 74
+```
+
+`0a` and `0d` are LF and CR. `6e` and `72` are the letters `n` and `r`.
+Reading with `unsanitize = FALSE` preserved the escaped path in both
+versions. This isolates the corruption to the old unescaping step.
+
+**Why the path changed.** The old reader used successive `gsub()` calls.
+In the recorded sequence `\\n`, the second backslash and the letter `n`
+could match a newline escape. The same problem affected `\\r`. The new
+decoder consumes the pair of backslashes together and leaves the next
+letter alone. A genuine newline still decodes from `\n`.
+
+**How the writer works.** Plain numbers and logical values only need
+`as.character()`. Their existing on-disk representation remains quoted
+text. Field names, character values and text from class methods such as
+factor labels can contain quotes or controls. These go through `enc2utf8()`
+and the C++ encoder. Invalid byte sequences use an `iconv()` fallback
+because `enc2utf8()` alone can leave invalid bytes unchanged.
+
+The encoder handles quotes, backslashes and the short JSON escapes in one
+pass. Other control characters use `\u00xx`. For example, an ANSI escape
+byte becomes `\u001b`. R strings cannot contain an embedded zero byte.
+The writer sends UTF-8 bytes to the file with `writeLines(useBytes = TRUE)`.
+
+### What changed in the data path?
+
+Previously `loggit_internal()` converted the level and message to text,
+built a one-row data frame and passed it to `write_ndjson()`. The writer
+converted and escaped each column, built another data frame and extracted
+each row. A single message followed this path even without custom fields.
+
+The common path now passes a named list of scalar fields directly.
+`write_ndjson()` converts each column once and extracts one value per
+field with `vapply()`. The custom-field path still constructs a data
+frame because a vector can expand one call into several rows. The
+existing warning for a field longer than one element still applies.
+
+The R sanitizers remain the entry points. Both call `transform_strings()`
+in `src/strings.cpp`. Its logical argument selects encoding or decoding.
+It preserves `NA` and marks the result as UTF-8. The parser receives
+each string directly from the protected input vector. This removes a
+temporary one-element R vector and its protection pair for every line.
+
+On reading, the data frame is assembled from the union of keys. The
+reader uses one scalar `if` to choose each input row, and skips decoding
+when there are no columns. With `unsanitize = FALSE`, the result retains
+the escaped field names and values. The reader still handles missing
+tokens and invalid bytes before that option takes effect.
+
+### Why check UTF-8 when reading loggit2 files?
+
+A complete file written by the current writer already contains valid
+UTF-8. The reader needs the fallback for older files or damaged input.
+For example, the old writer used the system encoding when writing text.
+On Windows with code page 1252, logging `ä` produced the single byte
+`E4`. The same call under UTF-8 produced `C3 A4`. Both files came from
+loggit2. An interrupted write can also leave an incomplete UTF-8 sequence.
+
+Here is a minimal record showing what the writer does with a value that
+contains the valid UTF-8 bytes for `ä` followed by a space and an invalid
+byte `FF`:
+
+```r
+value <- rawToChar(as.raw(c(0xc3, 0xa4, 0x20, 0xff)))
+Encoding(value) <- "UTF-8"
+loggit("INFO", value, logfile = path, echo = FALSE)
+```
+
+Without the write fallback, the message field would contain the following
+bytes. `[FF]` below represents one raw byte, not four printed characters.
+
+```text
+"log_msg": "ä [FF]"
+22 6c 6f 67 5f 6d 73 67 22 3a 20 22 c3 a4 20 ff 22
+```
+
+With the fallback, the file contains valid UTF-8 JSON. The marker is
+ordinary text, encoded as four ASCII bytes:
+
+```json
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "ä <ff>"}
+```
+
+```text
+22 6c 6f 67 5f 6d 73 67 22 3a 20 22 c3 a4 20 3c 66 66 3e 22
+```
+
+**Reading an existing file.** The reader checks the bytes before parsing
+the JSON. It uses `iconv(from = "UTF-8", to = "UTF-8", sub = "byte")`
+on affected lines, so valid UTF-8 sequences survive even next to an
+invalid byte. It warns with the original file line numbers, including
+when `last_first = TRUE` reverses the output. The file stays unchanged.
+The reader does not guess whether `E4` was meant to be `ä`. It returns
+`<e4>` for that byte.
+
+**Writing R strings.** `enc2utf8()` first converts text according to its
+declared encoding. R interprets unmarked non-ASCII text using its native
+encoding. Once the value is UTF-8 or explicitly marked as bytes, the
+fallback uses UTF-8 on both sides of the conversion. The marker preserves
+the byte value, but a literal string such as `"<ff>"` looks the same in
+the resulting log.
+
+**Why the last field mattered.** The old parser stripped quotes before
+comparing the final token with `null`. It therefore lost the distinction
+between `"null"` and `null`. The new parser checks for the unquoted token
+first. This also fixes the interpretation of existing loggit2 files.
+
+**Review check.** The tests cover quotes, literal backslashes, line breaks,
+all 31 control characters representable in R strings, UTF-8, Latin-1,
+invalid bytes, escaped field names and older records. With
+`unsanitize = FALSE`, the reader retains escape sequences. Snapshot tests
+compare text so that Windows and Unix line endings do not change the result.
+
+For the common single-record case, the writer uses the existing named list
+of scalar fields directly. It also avoids rebuilding a data frame after
+escaping the columns. These changes reduce allocations on the logging path.
+
+## 4. A file error no longer replaces the application error
+
+**Commit `46d15bb`** · `R/json.R`, `R/whit_loggit.R` · Tests in
+`tests/testthat/test-handlers.R`
+
+```r
+missing_path <- file.path(tempfile(), "app.log")
+set_logfile(missing_path, create = FALSE, confirm = FALSE)
+tryCatch(stop("Invalid input"), error = conditionMessage)
+```
+
+**Before** · The caller received the failure from the logging system.
+
+```text
+[1] "cannot open the connection"
+```
+
+**After** · The caller receives the original message. R also reports the
+failed write. The relative order of the warning and the printed result
+depends on how R displays warnings.
+
+```text
+[1] "Invalid input"
+Warning message:
+In file(path, open = mode) :
+  cannot open file '<temporary directory>/app.log': No such file or directory
+```
+
+| Operation with an unavailable destination | Before | After |
+|---|---|---|
+| `loggit("INFO", "starting")` | File error | Warning, invisible `NULL` |
+| `message("hello")` | File error | Message and write warning |
+| `with_loggit(42L)` | File error before evaluation | `42L` and write warning |
+| `stop("Invalid input")` | File error masks the original error | Original error and write warning |
+
+**How the fix works.** Both `with_loggit()` and `write_ndjson()` call
+`open_log_file()`. If the file cannot be opened, the helper returns
+`NULL` and the wrapper can still signal the original condition. If
+`with_loggit()` fails to open the file, it evaluates the expression directly.
+The failed entry is absent from the log. A warning tells the caller
+that the write failed, but the original condition still determines
+whether the application continues. Section 2 describes a separate
+warning during reading, when a missing value token becomes `NA`.
+
+The writer opens its own path in append mode (`"a"`) or overwrite mode
+(`"w"`) and closes that connection on exit. When `with_loggit()` supplies
+an open connection, it owns the connection and closes it at the end of
+the scope. The writer sends the complete lines to that connection.
+Console echo happens before the write, so an echoed entry can still be
+missing from the file if the write fails.
+
+**Why keep the original warning?** For a missing directory, `file()`
+first warns with the file path and the operating system's explanation.
+It then raises the generic error `cannot open the connection`. A calling
+handler records that a warning occurred and lets it reach the caller.
+The error handler can then return without reporting the same failure
+again. If opening or writing fails without a preceding warning,
+`report_log_failure()` supplies the diagnostic.
+
+The `getOption("warn") >= 2L` check in `open_log_file()` handles a special
+case. The calling handler sees the warning before R decides what to do
+with it. At level 2, R converts it into an error before printing it.
+Since the helper catches that error, it must still call
+`report_log_failure()` even though the calling handler saw a warning.
+The inner `tryCatch()` in `report_log_failure()` protects a second operation,
+the warning that loggit2 itself issues.
+
+**Why can a warning raise an error?** With `options(warn = 2L)`, Base R
+promotes an unhandled warning to an error. This example uses a temporary
+option and restores it afterwards:
+
+```r
+old <- options(warn = 2L)
+tryCatch(base::warning("cannot open log", call. = FALSE), error = conditionMessage)
+options(old)
+```
+
+```text
+[1] "(converted from warning) cannot open log"
+```
+
+If loggit2 let that error escape while handling `stop("Invalid input")`,
+the caller would receive the log failure instead of the application's
+error. `report_log_failure()` catches the promoted warning and emits a
+message. The caller still receives `"Invalid input"`. This applies to
+the logging failure. An ordinary application warning can still become
+an error under the same option, as section 5 shows.
+
+**Review check.**
+For a normal warning, the tests capture both conditions in order and
+compare the second one with the original Base R warning, including its
+call. A separate test checks that a failed file open evaluates the scoped
+expression exactly once and preserves an invisible return value.
+
+## 5. Evaluate nested arguments once and log forwarded conditions
+
+**Commit `404be30`** · `R/handlers.R`, `src/throw_error.cpp`, `src/register.cpp` · Tests in
+`tests/testthat/test-handlers.R`
+
+```r
+value <- function() {
+  message("Computing")
+  42L
+}
+message("Result = ", value())
+suppressWarnings(warning("Check: ", {
+  warning("Input was rounded")
+  "complete"
+}))
+failure <- simpleError("Request failed")
+tryCatch(message(failure), error = conditionMessage)
+read_logs(path)[c("log_lvl", "log_msg")]
+```
+
+**Before** · The console showed `Computing` but never printed
+`Result = 42`. The log contained four entries:
+
+```text
+  log_lvl           log_msg
+1    INFO       Computing\n
+2    INFO       Computing\n
+3    WARN Input was rounded
+4    WARN Input was rounded
+```
+
+**After** · Both outer calls finish. The forwarded error adds a fifth entry.
+
+```text
+  log_lvl           log_msg
+1    INFO       Computing\n
+2    INFO     Result = 42\n
+3    WARN Input was rounded
+4    WARN   Check: complete
+5    INFO    Request failed
+```
+
+The `\n` in the printed data frame represents the newline that `message()`
+adds by default. `suppressWarnings()` suppresses console output while the
+wrappers still record the warnings.
+
+### Why so much code could be removed
+
+The old `message()` and `warning()` each had two branches, one for a
+condition object and one for ordinary arguments. All four branches called
+the Base R function inside `tryCatch()`, captured a condition, checked the
+log level, wrote the entry and called the Base R function a second time.
+The ordinary-argument branches also rebuilt the condition to restore its
+call. The new implementation shares the logging code for both inputs.
+
+The first call was a way to obtain a condition object for logging. It also
+installed an exiting handler around the evaluation of the arguments. When
+`value()` emitted `Computing`, the inner wrapper logged it. The outer
+handler then caught that same message, abandoned the unfinished evaluation
+of `value()` and logged the inner message again. The return value `42L`
+was never reached. The same issue could occur when an argument called a
+Base R function that emitted a warning. For example, converting nonnumeric
+text to a number could replace the outer warning with the conversion
+warning. The new tests compare the conditions seen by an outer handler
+with the entries written to the file.
+
+The new ordering removes the need to signal a condition just to capture it:
+
+1. Reuse a supplied condition unchanged. For ordinary arguments, build the
+   text with `.makeMessage()` and construct a `simpleMessage` or
+   `simpleWarning` with the appropriate call.
+2. Check the level and `.loggit` once and log the condition if enabled.
+3. Forward the condition object or signal the prepared warning text.
+   The warning display options determine which R interface to use.
+
+A supplied error object still has class `error`. The previous handlers
+only caught `message` or `warning`, so that object could bypass logging.
+The new code logs it before forwarding it. The receiving function determines
+the level, `INFO` for `message()` and `WARN` for `warning()`. The original
+class determines which R handler catches it.
+
+For a supplied condition the log uses its own call. The wrapper turns
+off full-stack formatting for that entry so the forwarding function
+does not replace the origin. Plain `message()` uses the message
+expression, while plain `warning()` and `stop()` use the caller when
+`call.` permits it. The `.loggit` override still controls logging
+independently of R's condition handling. With `.loggit = FALSE`, the
+application still receives the condition.
+
+### Translation domains
+
+The same change also affects the language of the condition. The wrappers
+call `.makeMessage(..., domain = domain)` directly. This lets R infer the
+calling package's translation domain when `domain` is `NULL`. The old
+extra call through Base R could select the wrapper's package instead.
+
+The test runs in a separate R process with a small German catalog under
+`tests/testthat/testdata/locale`. It evaluates the same expression in the
+`stats` namespace with each of the three Base R functions and their loggit2
+counterparts. It compares both the condition text and the recorded text.
+The example below omits the newline added by `message()`.
+
+| Domain | Before | After |
+|---|---|---|
+| Automatic (`NULL`) | loggit2 translation test | Uebersetzungstest |
+| Explicit (`"R-stats"`) | Uebersetzungstest | Uebersetzungstest |
+| Disabled (`NA`) | loggit2 translation test | loggit2 translation test |
+
+The test requires R's native language support and a locale that permits
+translation. The catalog is part of the test data and does not require
+an installed German language pack. The test checks the actual result from
+Base R before requiring a translation. If Base R returns the untranslated
+text, the test skips the translation comparison. This can happen under
+`C.UTF-8` even when R reports native language support. When Base R
+translates the text, the test checks all three handlers and their log
+entries against that result.
+
+### Warning timing, line breaks and calls
+
+The first revision of this fix passed every warning as a condition object.
+Base R ignores `immediate.` and `noBreaks.` for that input. The final
+implementation handles these options for ordinary text and preserves
+the original class, fields and call for a supplied condition.
+
+```r
+options(warn = 0L)
+g <- function() {
+  warning("first", immediate. = TRUE)
+  cat("after first\n", file = stderr())
+  invisible(as.numeric("invalid"))
+  cat("after second\n", file = stderr())
+}
+g()
+```
+
+**Before** · Version 2.4.0 caught the first warning with `tryCatch()`
+and signalled it again. The immediate setting could carry over to the
+next native warning. The same behavior occurred on `c7ac89b`.
+
+```text
+Warning in g() : first
+after first
+Warning in g() : NAs introduced by coercion
+after second
+```
+
+**After** · The first warning appears immediately. R defers the
+conversion warning until the top-level expression finishes.
+
+```text
+Warning in g() : first
+after first
+after second
+Warning message:
+In g() : NAs introduced by coercion
+```
+
+For plain text the native helper calls `Rf_warningcall()` or
+`Rf_warningcall_immediate()` with the original call. R handles the
+warning, including suppression and promotion to an error. The helper
+returns the warning text invisibly. For `noBreaks. = TRUE`, the R text
+interface activates the formatting option. A calling handler signals
+the prepared condition with the original call while the option is
+active and muffles the outer signal. With `warn = 2L`, promotion takes
+precedence over formatting.
+
+**Line breaks with numeric flags.** The first revision used
+`isTRUE(noBreaks.)`, which rejected `1L`. With `warn = 1L` and a long
+message, that revision wrapped the text even though Base R and version
+2.4.0 kept it on one line. The final code uses the first logical value,
+with only `FALSE` disabling the option. The native timing flag follows
+the same rule.
+
+```r
+options(warn = 1L)
+w <- function() warning(strrep("word ", 25L), noBreaks. = 1L)
+w()
+```
+
+```text
+Warning in w() : word word word word word word word word word word word word word word word word word word word word word word word word word
+```
+
+The tests run all 16 combinations of `warn` values -1, 0, 1 and 2 and the two
+logical display flags in fresh R processes. They compare the console
+output, visibility and any promoted error against Base R. Separate tests
+compare the order of statements, long lines with and without a call, and
+the traceback for an uncaught promoted warning. They also compare argument
+evaluation counts, the invisible result and the diagnostic for ignored
+arguments on a custom condition. The translation test above covers
+`domain` and the call tests cover both settings of `call.`.
+
+## 6. Preserve the error class, fields and originating call
+
+**Commit `f8fc743`** · `R/handlers.R` · Tests in
+`tests/testthat/test-handlers.R` and `tests/testthat/test-configurations.R`
+
+```r
+fetch <- function() {
+  base::stop(errorCondition("Not found", class = "http_404",
+                            status = 404L, call = quote(fetch())))
+}
+tryCatch(stopifnot(fetch()),
+         http_404 = function(e) list(status = e$status, call = conditionCall(e)),
+         error = function(e) class(e))
+```
+
+**Before** · The specific handler was skipped. The fallback saw:
+
+```text
+[1] "simpleError" "error"       "condition"
+```
+
+**After** · The `http_404` handler receives the original object.
+
+```text
+$status
+[1] 404
+
+$call
+fetch()
+```
+
+The old wrapper constructed a fresh `simpleError` from the message and
+the surrounding call. That discarded the `http_404` class and `status`.
+The original object now reaches the handler, which can use the status to
+decide how to recover.
+
+A second example distinguishes a failure inside a function from one raised
+directly in the assertion:
+
+```r
+fail_now <- base::stop
+get_call <- function(assert) {
+  tryCatch(assert(fail_now("bad")), error = conditionCall)
+}
+get_call(stopifnot)
+get_call(base::stopifnot)
+```
+
+| Expression | Before | After |
+|---|---|---|
+| `get_call(stopifnot)` | `get_call(stopifnot)` | `assert(fail_now("bad"))` |
+| `get_call(base::stopifnot)` | `assert(fail_now("bad"))` | `assert(fail_now("bad"))` |
+| `tryCatch(stopifnot(log("a")), error = conditionCall)` | `NULL` | `log("a")` |
+
+**How the fix works.** `stopifnot()` forwards the unevaluated expressions to
+`base::stopifnot()` in the caller's environment. This preserves evaluation
+order and short-circuiting. Commit `f8fc743` kept the error returned by
+`tryCatch(..., error = identity)`. The follow-up below changes when the
+wrapper observes the error. When the error points to the temporary
+`base::stopifnot(...)` call constructed by the wrapper, the saved
+`sys.call()` restores the expression used by the caller. A deeper call
+such as `fetch()` stays intact.
+
+`Rf_errorcall()` carries a message and a call. For an error with extra
+fields, a custom class or a long message that could be truncated by the
+native format buffer, the assertion wrapper uses `base::stop(error)`.
+This preserves the original condition.
+
+### Which calls appear in the traceback?
+
+**Follow-up commit `384d454`** · `R/handlers.R` · Unit test in
+`tests/testthat/test-handlers.R`
+
+The call on the error object identifies the source of the failure. The
+traceback shows the active calls when R reports the uncaught error.
+Run this example in a fresh R process with console echo disabled:
+
+```r
+f <- function() g()
+g <- function() h()
+h <- function() base::stop("failed")
+run <- function() stopifnot(f())
+run()
+```
+
+**Before** · On `c7ac89b` and in 2.4.0 the script printed `NULL` and
+exited successfully. The wrapper caught the error, rebuilt it and used
+`signalCondition()`. Execution continued without a traceback.
+
+```text
+NULL
+```
+
+**After the initial fix** · The script exits with status 1. The error
+identifies `h()`. The exiting handler catches the error for logging.
+By the time the wrapper raises the error again, R has unwound the calls
+to `f()`, `g()` and `h()`.
+
+```text
+Error in h() : failed
+Calls: run -> stopifnot
+Execution halted
+```
+
+**After the follow-up** · The script still exits with status 1 and
+reports `h()`. The traceback now includes the three nested calls.
+
+```text
+Error in h() : failed
+Calls: run ... eval -> eval -> <Anonymous> -> f -> g -> h -> <Anonymous>
+Execution halted
+```
+
+**Base R** · Running the same code with Base R's `stopifnot()` also
+exits with status 1. R reports the error while the nested calls are
+still active, so the traceback includes them.
+
+```text
+Error in h() : failed
+Calls: run -> stopifnot -> f -> g -> h -> <Anonymous>
+Execution halted
+```
+
+**How the follow-up works.** `withCallingHandlers()` runs the logging
+handler while the failing function is still active. For a nested error
+the handler returns normally and R continues propagating the original
+condition. The wrapper evaluates a reconstructed call in the caller's
+environment, so its traceback also contains evaluation frames. R may
+abbreviate a long call chain with `...`.
+
+For a direct assertion failure such as `stopifnot(FALSE)`, the handler
+uses a local restart to leave the evaluation frames before raising the
+error. This keeps the short traceback shown in section 1. The same
+restart lets the wrapper restore the caller's expression when a direct
+argument reports the temporary call.
+
+The wrapper now edits `match.call()` directly. It replaces the function
+with `base::stopifnot` and removes the logging-only options `echo` and
+`.loggit` when supplied. This preserves the expressions, including named
+checks, `exprs`, `exprObject` and the evaluation environment in `local`.
+The previous version converted the call to a list and back.
+
+The new unit test runs the example in separate R processes with Base R
+and loggit2. It checks the exit status, the error line and the sequence
+`f -> g -> h`. The test failed on the preceding commit `7b6a249` because
+that traceback ended at `stopifnot`.
+
+**Review check.** The tests compare the actual `conditionCall()` objects
+from all four wrappers with those from the corresponding Base R functions.
+They use the same nested helper for each pair and check `call. = FALSE`
+for `stop()` and `warning()`. For `message()`, the call identifies the
+message expression itself. With `log_call = TRUE`, the tests separately
+check the values recorded in the log. Another test evaluates three
+assertions with a failing second assertion. It verifies that the first
+two run once each, the third never runs and just one error is logged.
+
+## 7. Respect `NONE` and clean up the correct file
+
+**Commit `02028c8`** · `R/whit_loggit.R` · Tests in
+`tests/testthat/test-whit_loggit.R`
+
+### Disabled logging
+
+```r
+disabled <- file.path(tempfile(), "unused.log")
+with_loggit(6L * 7L, logfile = disabled, log_level = "NONE")
+```
+
+**Before** · Opening the file failed before R evaluated the multiplication.
+
+```text
+Error: cannot open the connection
+```
+
+**After** · The expression runs without touching the file.
+
+```text
+[1] 42
+```
+
+The level check runs before checking the path or opening a connection.
+The function returns the expression's value with its original visibility.
+The tests also check that the expression's own errors still propagate.
+
+### Changing directories during evaluation
+
+The following example uses two empty files with the same relative name.
+The file in `other` exists before logging starts. The file in `root` is
+created by `with_loggit()`.
+
+```r
+root <- tempfile()
+dir.create(root)
+other <- file.path(root, "other")
+dir.create(other)
+old <- setwd(root)
+file.create(file.path(other, "app.log"))
+result <- with_loggit({
+  setwd(other)
+  42L
+}, logfile = "app.log")
+setwd(old)
+result
+file.exists(c(file.path(root, "app.log"), file.path(other, "app.log")))
+```
+
+**Before** · The result survived, but cleanup deleted the wrong file.
+
+```text
+[1] 42
+[1]  TRUE FALSE
+```
+
+**After** · Only the newly created empty file is removed.
+
+```text
+[1] 42
+[1] FALSE  TRUE
+```
+
+**How the fix works.** The function resolves a newly created file to its
+absolute path before evaluating the expression. Cleanup uses that path
+even if `setwd()` changes the working directory. It checks whether the
+connection is still open and tests `isTRUE(file.size(logfile) == 0L)`.
+When the file has disappeared, `file.size()` returns `NA` and the condition
+is false. The former `if (NA)` could replace the result or the original
+error with `missing value where TRUE/FALSE needed`.
+
+**Review check.** The tests cover the original and the unrelated file,
+a vanished file, an error during evaluation and an invisible result.
+Windows requires closing the connection before deleting the open file.
+The test accounts for that platform difference. If the file existed
+before the scope began, cleanup leaves it in place even when it is empty.
+If the scope created the file and no condition qualified for logging,
+cleanup removes it.
+
+## 8. Reject duplicate field names and preserve missing fields
+
+**Commit `c891a74`** · `R/loggit.R`, `man/loggit.Rd` · Tests in
+`tests/testthat/test-loggit.R`
+
+### Duplicate names
+
+```r
+fields <- list(1L, 2L)
+names(fields) <- c("id", "id")
+tryCatch(do.call(loggit, c(list("INFO", "duplicate"), fields)),
+         error = conditionMessage)
+```
+
+**Before** · Both names were written to the same record:
+
+```json
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "duplicate", "id": "1", "id": "2"}
+```
+
+`read_logs(path)$id` returned `"2"`. The second assignment overwrote the
+first. JSON syntax allows duplicate names, but readers can disagree on
+which value to keep.
+
+**After** · The call fails before writing any record.
+
+```text
+[1] "Custom log field names must be unique."
+```
+
+`anyDuplicated()` checks the custom names before the writer constructs
+the record. Existing logs with duplicate names are not rewritten.
+The check runs before filtering the reserved names `timestamp` and
+`log_call`. A single occurrence of either reserved field still gives a
+warning and is ignored. The check applies to the supplied custom field
+names, before the writer adds the standard columns.
+
+### What happens to `NULL`?
+
+Use a fresh log for this example. The three calls distinguish R's `NULL`,
+the string `"null"` and a missing character value.
+
+```r
+loggit("INFO", "login", user = NULL)
+loggit("INFO", "login", user = "null")
+loggit("INFO", "login", user = NA_character_)
+```
+
+**Before** · The first call failed before it could write a line:
+
+```text
+arguments imply differing number of rows: 1, 0
+```
+
+`loggit_dots()` combined the standard fields with the custom fields in a
+list and converted that list into a data frame. The timestamp, level and
+message each supplied one row. `NULL` has length zero, so R could not
+construct the one-row data frame. In an unattended script the error could
+stop the script before either of the next two calls ran.
+
+**After** · All three calls write a record.
+
+```json
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "login", "user": null}
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "login", "user": "null"}
+{"timestamp": "2027-01-01T12:00:00+0000", "log_lvl": "INFO", "log_msg": "login", "user": null}
+```
+
+Before building the data frame, `loggit_dots()` replaces each `NULL` field
+with `NA_character_`. That value has length one and keeps the field name.
+The existing writer emits unquoted JSON `null` for missing values. Section 3
+explains why the reader now keeps the quoted text `"null"` separate.
+
+### Reading into a data frame
+
+`read_logs()` already returns a data frame. The following example makes
+the type and missing values explicit:
+
+```r
+logs <- read_logs(path)
+logs[c("log_msg", "user")]
+logs$user
+typeof(logs$user)
+is.na(logs$user)
+is.null(logs$user[1L])
+identical(logs$user, c(NA_character_, "null", NA_character_))
+```
+
+```text
+  log_msg user
+1   login <NA>
+2   login null
+3   login <NA>
+[1] NA     "null" NA
+[1] "character"
+[1]  TRUE FALSE  TRUE
+[1] FALSE
+[1] TRUE
+```
+
+| Input | JSON value | Value in the character column |
+|---|---|---|
+| `NULL` | `null` | `NA_character_` |
+| `NA_character_` | `null` | `NA_character_` |
+| `"null"` | `"null"` | `"null"` |
+| `""` | `""` | `""` |
+
+A missing cell is **`NA_character_`**, so use `is.na()` to test it.
+`NULL` and `NA_character_` become the same JSON value. The reader cannot
+tell which of the two the caller supplied. A field absent from one record
+also reads as `NA` when other records supply that column. Section 2 shows
+why a malformed value can produce the same result. When the distinction
+matters, inspect the original lines before interpreting the data frame.
+
+If you construct a data frame yourself, use `NA_character_` for a missing
+cell. This is a Base R rule independent of loggit2:
+
+```r
+data.frame(id = 1L, user = NA_character_)
+data.frame(id = 1L, user = NULL)
+```
+
+```text
+  id user
+1  1 <NA>
+Error: arguments imply differing number of rows: 1, 0
+```
+
+Assigning `logs$user <- NULL` removes the whole column. Assigning
+`logs$user[1L] <- NA_character_` marks one cell as missing. The new
+`NULL` handling applies when passing a named field to `loggit()`.
+
+**Review check.** The tests check that duplicate names produce no file,
+that multiple `NULL` fields retain their names and that the final field
+distinguishes `null` from `"null"`.
+
+## Additional fix for `call.` in warnings and errors
+
+**Commit `7b6a249`** · `R/handlers.R` · Tests in
+`tests/testthat/test-handlers.R`
+
+```r
+capture <- function(handler) {
+  inner <- function() handler("test", call. = NA)
+  tryCatch(inner(), warning = identity, error = identity)
+}
+capture(warning)
+capture(stop)
+```
+
+**Before** · Both wrappers evaluated `if (call.)`. With `NA`, R raised
+an error while checking the flag. This also happened in version 2.4.0.
+
+```text
+<simpleError in if (call.) find_call(): missing value where TRUE/FALSE needed>
+<simpleError in if (call.) find_call(): missing value where TRUE/FALSE needed>
+```
+
+**After** · Both wrappers match Base R. The original warning and error
+each carry the call to `inner()`.
+
+```text
+<simpleWarning in inner(): test>
+<simpleError in inner(): test>
+```
+
+The wrappers now use the first value after logical coercion and omit
+the originating call only for `FALSE`. The tests compare the full
+conditions for `NA`, `logical()`, `0L`, `1L` and both orders of a
+two-element logical vector.
+
+## Verification and performance
+
+The fixes leave the package dependencies and exports unchanged.
+The package still targets R 4.0 or later. These checks used Windows and
+R 4.5.3 with Rtools45. The local test suite passed 433 expectations.
+`lintr` reported no findings. The package check used `--no-manual`
+because the test environment lacked `pdflatex`.
+
+### Do the tests detect the original failures?
+
+The same test cases ran against both source trees. On `c7ac89b`, **30 of
+the 39 new test cases** failed or raised an error. Every fix had at least
+one failing case. The other nine cases protect existing behavior, including
+ordinary calls, short-circuit evaluation, conversion of atomic values and
+cleanup of empty files. All 39 passed on the fixed branch.
+
+| Fix | Example of a failure on the original code |
+|---|---|
+| 1 | The separate R process printed `continued` and exited successfully. |
+| 2 | The missing field read as `""` instead of `NA`. |
+| 3 | Escaped paths and literal escape sequences changed on reading. |
+| 4 | An unavailable file prevented normal evaluation. |
+| 5 | The outer message disappeared, automatic translation was lost and a later warning appeared too early. |
+| 6 | A custom error bypassed its class-specific handler. |
+| 7 | Cleanup deleted the unrelated file after a directory change. |
+| 8 | Duplicate fields were written and a `NULL` field caused a row-count error. |
+| `call.` | `call. = NA` raised an error while checking the flag. |
+| Traceback | A nested assertion error left the script running without a traceback. |
+
+For the parser, both versions were also built with
+`-D_GLIBCXX_ASSERTIONS`. The old build aborted at the empty string's
+`front()` check. The fixed build passed the parser bounds test. This separate
+run matters because an ordinary build can appear to survive the invalid
+memory access.
+
+To repeat the checks from the package root:
+
+```r
+testthat::test_local()
+lintr::lint_package()
+rcmdcheck::rcmdcheck(args = "--no-manual")
+```
+
+### What the GitHub checks established
+
+[Draft PR #133](https://github.com/MEO265/loggit2/pull/133) runs the
+existing workflow matrix. The first run at `811f45a` passed the package checks on
+Windows and macOS with release R and on Ubuntu with release, devel and
+oldrel-1. Lint and the pkgdown build also passed.
+
+The [Ubuntu release log](https://github.com/MEO265/loggit2/actions/runs/53292321526/job/165039342350)
+shows R 4.6.2 with `C.UTF-8`. Base R returned the original text, so the
+translation test skipped the comparison. The Windows development run
+with a translating locale exercised the German catalog. This distinction
+matters when reading the green check on Linux.
+
+The first [coverage job](https://github.com/MEO265/loggit2/actions/runs/53292321600/job/165039342346)
+failed with 17 test failures and one warning. The subprocess helper
+mistook the installed copy used by `covr` for a source checkout because
+both contain `DESCRIPTION`. The child process tried to load a native
+library from the wrong layout and exited before the translation test
+could save its result. The subsequent missing result file was a symptom
+of that same failure.
+
+The test helper now checks for `src/register.cpp` and loads the installed
+package from the parent's library directory otherwise. The correction
+belongs to the subprocess tests in `c0dc78e`. Only the test helper and
+this review changed between the first and second runs. The local coverage run
+completed with 99.26% and the [second coverage job](https://github.com/MEO265/loggit2/actions/runs/53292703681/job/165040545610)
+passed. These tests use `covr` in CI without adding a package dependency.
+The [PR checks](https://github.com/MEO265/loggit2/pull/133/checks) show
+the status of the latest revision, including changes to this document.
+
+### Runtime comparison
+
+Both builds were installed separately with the same compiler settings.
+The fixed implementation ends at `384d454`, before this documentation commit.
+The timings were measured before the test helper was updated for `covr`.
+That follow-up changed the test setup and documentation only.
+Each measurement used a new R process and a temporary file with console
+echo disabled. The comparison alternated the two builds five times. Each
+process warmed up with 50 log entries and one read. The table gives the
+median elapsed time in seconds for the entire workload, measured with
+`proc.time()[["elapsed"]]`.
+
+| Workload per run | Main (s) | Fixed (s) | Change |
+|---|---:|---:|---:|
+| 1,500 short entries | 0.79 | 0.39 | -50.6% |
+| 1,500 entries with an integer field | 0.94 | 0.62 | -34.0% |
+| 1,000 long entries with quotes, paths and line breaks | 0.59 | 0.33 | -44.1% |
+| 1,500 suppressed messages | 0.92 | 0.45 | -51.1% |
+| 1,500 suppressed warnings | 0.89 | 0.49 | -44.9% |
+| 1,500 caught errors | 0.85 | 0.47 | -44.7% |
+| 1,500 failed assertions caught by `tryCatch()` | 0.89 | 0.53 | -40.4% |
+| 20,000 successful assertions | 0.25 | 0.29 | +16.0% |
+| 1,200 `with_loggit()` calls with one message each | 0.22 | 0.24 | +9.1% |
+| Read 15,000 records three times | 0.19 | 0.14 | -26.3% |
+| Write 15,000 records twice | 0.93 | 0.27 | -71.0% |
+
+The largest increase was **16.0%** for successful assertions, within the
+20% target. The calling handler and restart add work even when every
+assertion succeeds. The median for `with_loggit()` increased by 9.1%.
+The other nine workloads ran faster. The timings describe these workloads
+on this machine.
+The scoped case includes opening and closing a connection on each call.
+The batch case uses the internal `write_ndjson()` with three columns.
+
+For example, the scoped measurement uses the following loop after warm-up.
+Use the same loop in each build and compare the medians across the five
+runs. The main and fixed builds should use separate temporary files.
+
+```r
+expr <- quote(with_loggit(suppressMessages(base::message("test"))))
+gc()
+start <- proc.time()[["elapsed"]]
+for (i in seq_len(1200L)) eval(expr, envir = .GlobalEnv)
+proc.time()[["elapsed"]] - start
+```
+
+The short message was `"a short log line"`. For the long-message case it
+was `strrep("word \"quoted\" C:\\new\\folder\n", 120L)`. The read and batch
+cases used a data frame with `log_lvl = "INFO"`, the short message and
+integer IDs from 1 to 15,000.

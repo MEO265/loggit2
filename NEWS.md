@@ -1,6 +1,31 @@
 # loggit2 (development version)
 
+## Bugfixes
+* `stop()` and `stopifnot()` now terminate execution on uncaught errors, including in non-interactive scripts.
+* The NDJSON reader now handles empty lines, whitespace and missing tokens without accessing memory out of bounds.
+  `read_logs()` warns with the line and field name when a missing value token is read as `NA`.
+* `read_logs()` now preserves Windows paths such as `C:\new\report.txt`. Previously, it could turn
+  `\n` and `\r` in a path into a line feed and a carriage return. It also preserves the text `"null"`
+  in the last field, which previously read back as `NA`.
+* The NDJSON writer now escapes all control characters and writes UTF-8.
+* Invalid UTF-8 bytes are replaced with hexadecimal markers independently of the system encoding.
+  `read_logs()` warns with the affected line numbers.
+* File write failures preserve the original condition. If opening the log fails, the warning from `file()`
+  retains the path and the operating system's explanation.
+* Nested messages and warnings now finish evaluating their arguments and log forwarded conditions, including errors.
+* `warning()` honors `immediate.` and `noBreaks.` and preserves the caller's traceback when promoted to an error.
+* `message()`, `warning()` and `stop()` use the caller's translation domain by default, including in the log.
+* Errors raised by `stopifnot()` arguments retain their original classes, fields and calls for logging and error handlers.
+* `with_loggit()` skips file access at level `NONE` and safely cleans up its original file after a directory change or deletion.
+* Duplicate custom field names are rejected before writing. A `NULL` field is stored as JSON `null` and read as `NA`.
+* `warning()` and `stop()` now interpret `call.` like base R. For example, `call. = NA` retains the originating call.
+* `stopifnot()` preserves nested function calls in the traceback when an assertion argument raises an error.
+
+## Minor Changes
 * Made minor adjustments to improve code style.
+
+## Internals
+* Ordinary errors use R's native `Rf_errorcall()` to preserve the originating call without adding an R wrapper to the traceback.
 
 # loggit2 2.4.0
 

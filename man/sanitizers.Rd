@@ -17,24 +17,7 @@ default_ndjson_unsanitizer(string)
 A character vector.
 }
 \description{
-\emph{Sanitizer} and \emph{unsanitizer} are needed because the \code{ndjson} format requires that each line be a valid JSON object,
-thus special characters must be escaped. The functions worke in such a way that the concatenation
-\code{unsanitizer(sanitizer())} corresponds to the identity function.
-}
-\details{
-The default sanatizer and unsanatizer are based on the following mapping:\tabular{ll}{
-   Character \tab Replacement \cr
-   \verb{\\} \tab \verb{\\\\} \cr
-   \verb{"} \tab \verb{\\"} \cr
-   \verb{\\r} \tab \verb{\\\\r} \cr
-   \verb{\\n} \tab \verb{\\\\n} \cr
-}
-}
-\examples{
-\dontrun{
-  default_ndjson_sanitizer('This is \n an "example"')
-  default_ndjson_unsanitizer('This is \\\\n an \\\\"example\\\\"')
-}
-
+Escape strings for loggit2's UTF-8 NDJSON format or reverse the escaping.
+Quotes, backslashes and control characters are escaped in one pass.
 }
 \keyword{internal}

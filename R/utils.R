@@ -7,6 +7,12 @@
 #' @details `read_logs()` returns a `data.frame` with the empty character columns "timestamp", "log_lvl" and "log_msg"
 #' if the log file has no entries.
 #'
+#' If a field has no value after the colon, the reader returns `NA` and warns with the file line and field name.
+#' A JSON `null` also returns `NA` without a warning.
+#'
+#' The reader expects UTF-8. It warns with the affected file line numbers and replaces invalid bytes with
+#' hexadecimal markers such as `"<ff>"` in the returned data. The file is unchanged.
+#'
 #' @examples
 #' \dontrun{
 #'   read_logs()
