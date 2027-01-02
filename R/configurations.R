@@ -152,7 +152,7 @@ get_log_level <- function() {
 #' }
 #'
 #' @export
-set_echo <- function(echo = TRUE, confirm = TRUE) {
+set_echo <- function(echo = FALSE, confirm = TRUE) {
   old <- get_echo()
   .config[["echo"]] <- echo
   if (confirm) base::message("Echo set to ", echo)

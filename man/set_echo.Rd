@@ -4,7 +4,7 @@
 \alias{set_echo}
 \title{Set echo}
 \usage{
-set_echo(echo = TRUE, confirm = TRUE)
+set_echo(echo = FALSE, confirm = TRUE)
 }
 \arguments{
 \item{echo}{Should log messages be echoed to \code{stdout}?}

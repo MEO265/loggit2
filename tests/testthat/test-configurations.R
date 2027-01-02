@@ -39,11 +39,19 @@ test_that("test echo configuration", {
   expect_silent(set_echo(echo = FALSE, confirm = FALSE))
   expect_output(suppressMessages(message("test", echo = TRUE)), regexp = "\"test\\n\"", fixed = TRUE)
   expect_output(suppressMessages(message("test")), regexp = NA)
+
+  set_echo(echo = TRUE, confirm = FALSE)
+  expect_silent(set_echo(confirm = FALSE))
+  expect_false(get_echo())
+  expect_output(loggit("INFO", "default echo"), regexp = NA)
+  expect_output(loggit("INFO", "explicit echo", echo = TRUE), regexp = "explicit echo", fixed = TRUE)
 })
 
 test_that("test log_lvl configuration", {
   old <- get_log_level()
+  old_echo <- set_echo(TRUE, confirm = FALSE)
   on.exit(set_log_level(old, confirm = FALSE))
+  on.exit(set_echo(old_echo, confirm = FALSE), add = TRUE)
 
   # Test log level DEBUG
   expect_message(set_log_level(level = "DEBUG"), regexp = "Log level set to 4 (DEBUG)", fixed = TRUE)

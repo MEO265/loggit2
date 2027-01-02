@@ -1,5 +1,9 @@
 # loggit2 (development version)
 
+## Breaking Changes
+* Log entries are no longer echoed to stdout by default. Use `set_echo(TRUE)` or `ECHO_LOGGIT2=TRUE` to restore the previous behavior.
+
+## Minor Changes
 * Made minor adjustments to improve code style.
 * Clarified the logging approaches in the README and vignettes, including `with_loggit()`.
 * Updated the fork article with the CRAN archival date of `loggit`.

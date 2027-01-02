@@ -54,16 +54,20 @@ test_that("setup_echo", {
   expect_silent(setup_echo())
   expect_false(get_echo())
 
-  # Test that the default echo setting is set correctly
-  Sys.unsetenv("ECHO_LOGGIT2")
+  Sys.setenv(ECHO_LOGGIT2 = "TRUE")
   expect_silent(setup_echo())
   expect_true(get_echo())
 
+  # Test that the default echo setting is set correctly
+  Sys.unsetenv("ECHO_LOGGIT2")
+  expect_silent(setup_echo())
+  expect_false(get_echo())
+
   # Test that the echo setting is set correctly for invalid input
-  set_echo(echo = FALSE, confirm = FALSE)
+  set_echo(echo = TRUE, confirm = FALSE)
   Sys.setenv(ECHO_LOGGIT2 = "invalid")
   expect_silent(setup_echo())
-  expect_true(get_echo())
+  expect_false(get_echo())
 })
 
 

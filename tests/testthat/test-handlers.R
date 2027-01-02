@@ -1,4 +1,6 @@
 test_that("message works as it does in base R", {
+  old_echo <- set_echo(TRUE, confirm = FALSE)
+  on.exit(set_echo(old_echo, confirm = FALSE))
   # message works as in base R (with echo = TRUE)
   expect_identical_message(message(), base::message())
   expect_identical_message(message("this is a message test"), base::message("this is a message test"))
@@ -40,6 +42,8 @@ test_that("message works as it does in base R", {
 cleanup()
 
 test_that("warning works as it does in base R", {
+  old_echo <- set_echo(TRUE, confirm = FALSE)
+  on.exit(set_echo(old_echo, confirm = FALSE))
   # warning works as in base R (with echo = TRUE)
   expect_identical_warning(warning(), base::warning())
   expect_identical_warning(warning("this is a warning test"), base::warning("this is a warning test"))
@@ -76,6 +80,8 @@ cleanup()
 
 
 test_that("stop works as it does in base R", {
+  old_echo <- set_echo(TRUE, confirm = FALSE)
+  on.exit(set_echo(old_echo, confirm = FALSE))
   # stop works as in base R (with echo = TRUE)
   expect_identical_error(stop(), base::stop())
   expect_identical_error(stop("this is a stop test"), base::stop("this is a stop test"))
@@ -108,6 +114,8 @@ test_that("stop works as it does in base R", {
 cleanup()
 
 test_that("stopifnot", {
+  old_echo <- set_echo(TRUE, confirm = FALSE)
+  on.exit(set_echo(old_echo, confirm = FALSE))
   # stopifnot works as in base R (with echo = TRUE)
   expect_no_error(stopifnot())
   expect_identical_error(stopifnot(FALSE), base::stopifnot(FALSE))
