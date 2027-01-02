@@ -39,26 +39,26 @@ using `library("loggit2")`, or by prefixing `loggit2::` at the desired
 locations.
 
 ``` r
-base::message("This is another message")
-#> This is another message
-loggit2::message("This is a message")
+base::message("This is a message")
 #> This is a message
+loggit2::message("This is another message")
+#> This is another message
 
-base::warning("This is another warning")
-#> Warning: This is another warning
-loggit2::warning("This is a warning")
+base::warning("This is a warning")
 #> Warning: This is a warning
+loggit2::warning("This is another warning")
+#> Warning: This is another warning
 
-base::stop("This is another error")
-#> Error:
-#> ! This is another error
-loggit2::stop("This is an error")
+base::stop("This is an error")
 #> Error:
 #> ! This is an error
-
-base::stopifnot("This is another condition" = FALSE)
+loggit2::stop("This is another error")
 #> Error:
-#> ! This is another condition
+#> ! This is another error
+
+base::stopifnot("This is a condition" = FALSE)
+#> Error:
+#> ! This is a condition
 loggit2::stopifnot("This is another condition" = FALSE)
 #> Error:
 #> ! This is another condition
@@ -69,16 +69,16 @@ much more custom logs, e.g. to include custom fields or to prevent
 throwing actual conditions.
 
 ``` r
-loggit2::loggit("ERROR", "This will log an error", anything_else = "you want to include")
+loggit2::loggit("DEBUG", "This will log anything", you_want = 123)
 
 # Read log file into data frame to implement logic based on entries
 loggit2::read_logs()
-#>                  timestamp log_lvl                   log_msg       anything_else
-#> 1 2027-01-02T11:45:37+0100    INFO       This is a message\n                <NA>
-#> 2 2027-01-02T11:45:37+0100    WARN         This is a warning                <NA>
-#> 3 2027-01-02T11:45:37+0100   ERROR          This is an error                <NA>
-#> 4 2027-01-02T11:45:37+0100   ERROR This is another condition                <NA>
-#> 5 2027-01-02T11:45:37+0100   ERROR    This will log an error you want to include
+#>                  timestamp log_lvl                   log_msg you_want
+#> 1 2027-01-02T11:48:48+0100    INFO This is another message\n     <NA>
+#> 2 2027-01-02T11:48:48+0100    WARN   This is another warning     <NA>
+#> 3 2027-01-02T11:48:48+0100   ERROR     This is another error     <NA>
+#> 4 2027-01-02T11:48:48+0100   ERROR This is another condition     <NA>
+#> 5 2027-01-02T11:48:48+0100   DEBUG    This will log anything      123
 ```
 
 No further configurations are necessary for this: just throw nearly
